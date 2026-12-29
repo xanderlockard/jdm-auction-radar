@@ -169,6 +169,19 @@ impl Config {
                 "`discord.token_env` must name an environment variable".into(),
             ));
         }
+        // The value is left out of the message on purpose: a token pasted here
+        // by mistake would end up on the screen and in logs.
+        if !self
+            .discord
+            .token_env
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(invalid(
+                "`discord.token_env` must be the name of an environment variable (letters, digits and `_`), not the token itself. If this file holds your token, remove it and use `discord.token_file`"
+                    .into(),
+            ));
+        }
 
         if self.scanner.poll_interval < MIN_POLL_INTERVAL {
             return Err(invalid(format!(
@@ -428,6 +441,13 @@ enabled = true
     #[test]
     fn empty_user_agent_override_is_rejected() {
         assert!(error_of("[sources.goo_net]\nuser_agent = \"   \"\n").contains("user_agent"));
+    }
+
+    #[test]
+    fn a_token_in_the_wrong_place_is_refused_without_repeating_it() {
+        let message = error_of("[discord]\ntoken_env = \"MTIz.GaBcDe.not-a-real-token\"\n");
+        assert!(message.contains("token_env"), "{message}");
+        assert!(!message.contains("GaBcDe"), "{message}");
     }
 
     #[test]

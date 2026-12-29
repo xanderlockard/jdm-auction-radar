@@ -211,15 +211,22 @@ impl super::Source for CarSensor {
     fn parse_page(&self, _page_url: &Url, body: &str) -> Result<SearchResults, SourceError> {
         let doc = Html::parse_document(body);
         let root = doc.root_element();
-        let is_result_page = first(root, &RESULT_WRAP).is_some();
-        if !is_result_page {
-            return Err(Self::changed());
-        }
-
         let total = RESULT_COUNT
             .captures(body)
             .and_then(|groups| groups.get(0))
             .and_then(|matched| domain::parse_count(matched.as_str()));
+        if first(root, &RESULT_WRAP).is_none() {
+            // The wrapper surrounds each listing, so a model that is out of
+            // stock has none. Its page still says how many cars there are.
+            return if total == Some(0) {
+                Ok(SearchResults {
+                    listings: Vec::new(),
+                    total,
+                })
+            } else {
+                Err(Self::changed())
+            };
+        }
 
         let mut listings = Vec::new();
         for cassette in doc.select(&CASSETTE) {
@@ -596,6 +603,25 @@ mod tests {
             source.parse_page(&url, "<html><body>メンテナンス中</body></html>"),
             Err(SourceError::LayoutChanged { .. })
         ));
+    }
+
+    #[test]
+    fn a_model_that_is_out_of_stock_is_an_empty_result() {
+        let (source, url) = page();
+        let parsed = source
+            .parse_page(
+                &url,
+                "<html><head><meta name=\"description\" content=\"キャパ（ホンダ）の中古車を0台掲載中。\"></head><body></body></html>",
+            )
+            .expect("an empty result is not a changed layout");
+        assert_eq!(parsed.total, Some(0));
+        assert!(parsed.listings.is_empty());
+        assert!(
+            source
+                .parse_page(&url, "<html><body>中古車を12台掲載中</body></html>")
+                .is_err(),
+            "cars that cannot be read are a changed layout"
+        );
     }
 
     #[test]

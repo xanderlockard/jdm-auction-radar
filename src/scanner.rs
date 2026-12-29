@@ -247,19 +247,20 @@ impl Scanner {
         {
             tracing::warn!(error = %err, "could not forget old listings");
         }
-        let watches = match self.store.enabled_watches().await {
-            Ok(watches) => watches,
-            Err(err) => {
-                tracing::error!(error = %err, "could not read the watches; nothing to search for");
-                return BTreeMap::new();
-            }
-        };
         let mut report = BTreeMap::new();
         for site in self
             .sites
             .iter()
             .filter(|site| only.is_none_or(|only| only.contains(&site.source.kind())))
         {
+            // Reading a site can take minutes, so ask for each one anew.
+            let watches = match self.store.enabled_watches().await {
+                Ok(watches) => watches,
+                Err(err) => {
+                    tracing::error!(error = %err, "could not read the watches; nothing to search for");
+                    return report;
+                }
+            };
             let result = self.visit(site, &watches).await;
             let outcome = match &result.error {
                 None => ScanOutcome::Success {
@@ -336,6 +337,13 @@ impl Scanner {
             alerts, mut report, ..
         } = visit;
         for alert in &alerts {
+            if !self.is_still_wanted(alert).await {
+                tracing::debug!(
+                    watch = alert.watch_id,
+                    "the watch changed during the check; alert left out"
+                );
+                continue;
+            }
             if let Err(err) = self.notifier.send(alert).await {
                 match err {
                     SendError::ChannelUnavailable => {
@@ -361,6 +369,18 @@ impl Scanner {
             report.alerts += 1;
         }
         report
+    }
+
+    /// Whether the watch behind an alert still exists, is active and accepts
+    /// the car. It may have changed since the check began.
+    async fn is_still_wanted(&self, alert: &Alert) -> bool {
+        match self.store.watch(alert.watch_id).await {
+            Ok(watch) => {
+                watch.is_some_and(|watch| watch.enabled && passes(&alert.listing, &watch.filters))
+            }
+            // Better one alert too many than one lost.
+            Err(_) => true,
+        }
     }
 
     /// Reads every result page of one search and returns its listings.
@@ -955,6 +975,29 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[tokio::test]
+    async fn a_watch_paused_during_a_check_does_not_alert() {
+        let notifier = Arc::new(Collect::default());
+        let (h, watch) = seeded(false, notifier.clone()).await;
+        h.server.reset().await;
+        no_robots(&h.server).await;
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_string(page(&urls_as_str(&listing_urls(&["2", "1"]))))
+                    .set_delay(Duration::from_millis(300)),
+            )
+            .mount(&h.server)
+            .await;
+        let pause = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            h.store.set_watch_enabled(watch, 1, false).await.unwrap();
+        };
+        let (report, ()) = tokio::join!(h.scanner.scan(), pause);
+        assert_eq!(report[&SourceKind::GooNet].new_listings, 1);
+        assert!(notifier.0.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

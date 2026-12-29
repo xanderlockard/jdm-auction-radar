@@ -958,6 +958,29 @@ source_ids = { goo_net = "SUPRA" }
     }
 
     #[tokio::test]
+    async fn a_car_that_stays_listed_is_not_forgotten() {
+        let store = Store::open_in_memory().await.unwrap();
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let start = Utc::now();
+        let day = |days: i64| start + chrono::Duration::days(days);
+        let site = SourceKind::GooNet;
+        store
+            .remember_listings(site, &ids(&["stays", "sold"]), day(0))
+            .await
+            .unwrap();
+        store
+            .remember_listings(site, &ids(&["stays"]), day(10))
+            .await
+            .unwrap();
+        store.prune_seen_listings(day(5)).await.unwrap();
+        let fresh = store
+            .remember_listings(site, &ids(&["stays", "sold"]), day(11))
+            .await
+            .unwrap();
+        assert_eq!(fresh, ["sold"], "only the car that went away is forgotten");
+    }
+
+    #[tokio::test]
     async fn sites_are_visited_on_their_own_schedule() {
         let (mut h, _) = seeded(false, Arc::new(Collect::default())).await;
         // Give the site a two-second schedule.

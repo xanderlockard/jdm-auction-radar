@@ -22,7 +22,8 @@ path = "data/radar.db"
 poll_interval = "15m"
 # Pause between two requests to the same site while it is being checked.
 request_spacing = "4s"
-# How long a listing is remembered, so it is announced only once.
+# How long a listing is remembered after it was last seen, so it is announced
+# only once.
 seen_retention = "14d"
 # `true` also alerts for cars already listed when a watch is first checked.
 # `false` (default) only alerts for cars listed from then on.

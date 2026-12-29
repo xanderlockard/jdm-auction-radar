@@ -84,7 +84,7 @@ The database holds the watches, the servers' settings, and the listings the bot 
 | --- | --- | --- |
 | `poll_interval` | `15m` | How often each site is checked when the site has no interval of its own. |
 | `request_spacing` | `4s` | The pause between two requests to the same site during a check. |
-| `seen_retention` | `14d` | How long the bot remembers a listing. After that it is forgotten, so a listing still online can be announced a second time. |
+| `seen_retention` | `14d` | How long the bot remembers a listing after it last saw it on a page it reads. A car that disappears for longer than this and then returns is announced again. |
 | `announce_existing` | `false` | `true`: when a watch is first checked, also announce the cars that are already listed. `false`: only cars listed afterwards. |
 
 Durations are written as `15m`, `45s`, `1h` or `1h 30m`.
@@ -113,4 +113,4 @@ The alert message, the role and the alert channel are set per server with `/conf
 
 - Checks every 15 minutes.
 - Sends at most one message per channel every 1.1 seconds, so a burst of alerts does not hit Discord's rate limit.
-- Remembers a listing for 14 days.
+- Remembers a listing for 14 days after it last saw it.

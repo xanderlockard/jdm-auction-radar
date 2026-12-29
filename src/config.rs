@@ -93,7 +93,7 @@ pub struct ScannerConfig {
     /// so a server with many watches stays polite.
     #[serde(deserialize_with = "duration")]
     pub request_spacing: Duration,
-    /// How long the memory of already-seen listings is kept.
+    /// How long a listing is remembered after it was last seen on a page.
     #[serde(deserialize_with = "duration")]
     pub seen_retention: Duration,
     /// When a watch is first checked, also alert for the cars that are already

@@ -630,12 +630,25 @@ impl Store {
     ) -> Result<Vec<String>, StoreError> {
         let mut fresh = Vec::new();
         for id in listing_ids {
+            let known = sqlx::query(
+                "UPDATE seen_listings SET last_seen_at = ? WHERE source = ? AND listing_id = ?",
+            )
+            .bind(now.timestamp())
+            .bind(source.key())
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|err| StoreError::new("remembering a listing", err))?;
+            if known.rows_affected() > 0 {
+                continue;
+            }
             let result = sqlx::query(
-                "INSERT INTO seen_listings (source, listing_id, first_seen_at) VALUES (?, ?, ?)
+                "INSERT INTO seen_listings (source, listing_id, first_seen_at, last_seen_at) VALUES (?, ?, ?, ?)
                  ON CONFLICT (source, listing_id) DO NOTHING",
             )
             .bind(source.key())
             .bind(id)
+            .bind(now.timestamp())
             .bind(now.timestamp())
             .execute(&self.pool)
             .await
@@ -647,13 +660,13 @@ impl Store {
         Ok(fresh)
     }
 
-    /// Forgets listings first seen before `cutoff`.
+    /// Forgets listings that have not been on a page since `cutoff`.
     ///
     /// # Errors
     ///
     /// Returns an error when the database cannot be written.
     pub async fn prune_seen_listings(&self, cutoff: DateTime<Utc>) -> Result<u64, StoreError> {
-        let result = sqlx::query("DELETE FROM seen_listings WHERE first_seen_at < ?")
+        let result = sqlx::query("DELETE FROM seen_listings WHERE last_seen_at < ?")
             .bind(cutoff.timestamp())
             .execute(&self.pool)
             .await

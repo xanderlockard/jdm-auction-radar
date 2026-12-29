@@ -256,18 +256,24 @@ pub fn resolve_token(config: &Config, base_dir: &Path) -> Result<String, ConfigE
     }
     if let Some(token_file) = &config.discord.token_file {
         let path = base_dir.join(token_file);
-        let text = fs::read_to_string(&path).map_err(|source| ConfigError::Read {
+        let bytes = fs::read(&path).map_err(|source| ConfigError::Read {
             path: path.clone(),
             source,
         })?;
+        let text = decode_text(&bytes);
         let token = text.trim();
-        if token.is_empty() {
-            return Err(ConfigError::Invalid {
-                path,
-                message: "the token file is empty".into(),
-            });
-        }
-        return Ok(token.to_string());
+        let problem = if token.is_empty() {
+            "the token file is empty"
+        } else if !token.chars().all(|c| c.is_ascii_graphic()) {
+            // A token holds letters, digits, dots, dashes and underscores.
+            "the token file must hold only the bot token, on one line"
+        } else {
+            return Ok(token.to_string());
+        };
+        return Err(ConfigError::Invalid {
+            path,
+            message: problem.into(),
+        });
     }
     Err(ConfigError::Invalid {
         path: PathBuf::from("config.toml"),
@@ -281,6 +287,26 @@ pub fn resolve_token(config: &Config, base_dir: &Path) -> Result<String, ConfigE
             }
         ),
     })
+}
+
+/// Reads a text file the way Windows programs write one: PowerShell saves text
+/// as UTF-16, and Notepad may put a marker in front of UTF-8.
+fn decode_text(bytes: &[u8]) -> String {
+    let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
+        let units: Vec<u16> = bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| read(*pair))
+            .collect();
+        String::from_utf16_lossy(&units)
+    };
+    match bytes {
+        [0xFF, 0xFE, rest @ ..] => utf16(rest, u16::from_le_bytes),
+        [0xFE, 0xFF, rest @ ..] => utf16(rest, u16::from_be_bytes),
+        [0xEF, 0xBB, 0xBF, rest @ ..] => String::from_utf8_lossy(rest).into_owned(),
+        _ => String::from_utf8_lossy(bytes).into_owned(),
+    }
 }
 
 fn duration<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Duration, D::Error> {
@@ -445,6 +471,29 @@ enabled = true
             resolve_token(&config, dir.path()).expect("file token"),
             "file-token"
         );
+    }
+
+    #[test]
+    fn a_token_file_written_by_windows_programs_is_read() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let config = Config {
+            discord: DiscordConfig {
+                token_env: "JDM_RADAR_TEST_TOKEN_NEVER_SET".into(),
+                token_file: Some(PathBuf::from("token")),
+            },
+            ..Config::default_for_test()
+        };
+        let read = |bytes: &[u8]| {
+            fs::write(dir.path().join("token"), bytes).expect("write token");
+            resolve_token(&config, dir.path()).map_err(|err| err.to_string())
+        };
+        // `echo` in Windows PowerShell writes UTF-16 with a marker.
+        let mut utf16 = vec![0xFF, 0xFE];
+        utf16.extend("abc.DEF-1\r\n".encode_utf16().flat_map(u16::to_le_bytes));
+        assert_eq!(read(&utf16).as_deref(), Ok("abc.DEF-1"));
+        assert_eq!(read(b"\xEF\xBB\xBFabc.DEF-1\n").as_deref(), Ok("abc.DEF-1"));
+        assert!(read(b"abc.DEF-1\nsecond line").is_err());
+        assert!(read(b"\xEF\xBB\xBF\n").is_err());
     }
 
     #[test]

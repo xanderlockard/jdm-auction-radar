@@ -1153,6 +1153,9 @@ pub async fn scan_now(ctx: Context<'_>) -> Result<(), BoxError> {
     ctx.defer_or_broadcast().await?;
     let report = data.scanner.scan().await;
     let mut text = String::from("**Check finished**\n");
+    if report.is_empty() {
+        text.push_str("There was nothing to look up: no active watch needs an enabled site.");
+    }
     for (source, result) in report {
         let _ = writeln!(
             text,

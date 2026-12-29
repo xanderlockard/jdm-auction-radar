@@ -176,7 +176,8 @@ impl Scanner {
     }
 
     /// Checks every site now, whatever the schedule says, and restarts every
-    /// site's waiting time. Returns what each visit achieved.
+    /// site's waiting time. Returns what each visit achieved; a site that no
+    /// watch needs is not visited and not in the result.
     pub async fn scan(&self) -> ScanReport {
         let report = self.scan_sites(None).await;
         let every: Vec<SourceKind> = self.sites.iter().map(|site| site.source.kind()).collect();
@@ -261,6 +262,11 @@ impl Scanner {
             .filter(|site| only.is_none_or(|only| only.contains(&site.source.kind())))
         {
             let result = self.visit(site, &watches).await;
+            // No watch needs this site, so nothing was read. Recording that as
+            // a success would hide the last real result.
+            if result.searches == 0 && result.error.is_none() {
+                continue;
+            }
             let outcome = match &result.error {
                 None => ScanOutcome::Success {
                     listings: result.listings_seen,
@@ -854,6 +860,25 @@ source_ids = { goo_net = "SUPRA" }
             .expect("the visit was recorded");
         assert_eq!(health.consecutive_failures, 1);
         assert!(health.last_error.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_site_no_watch_needs_is_not_recorded_as_checked() {
+        let h = harness(false).await;
+        assert!(h.scanner.scan().await.is_empty(), "there is no watch");
+        assert!(h.store.source_health().await.unwrap().is_empty());
+
+        // CARSENSOR has no identifier for this model.
+        serve(
+            &h,
+            "/usedcars/TOYOTA/SUPRA/",
+            &urls_as_str(&listing_urls(&["1"])),
+        )
+        .await;
+        watch(&h.store, None).await;
+        let report = h.scanner.scan().await;
+        assert_eq!(report.into_keys().collect::<Vec<_>>(), [SourceKind::GooNet]);
+        assert_eq!(h.store.source_health().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

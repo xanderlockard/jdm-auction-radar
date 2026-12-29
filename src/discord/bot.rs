@@ -492,7 +492,11 @@ async fn on_removal(
         .create_response(
             ctx.serenity_context,
             serenity::CreateInteractionResponse::UpdateMessage(
-                serenity::CreateInteractionResponseMessage::new().content(text),
+                // Without an empty list Discord keeps the buttons, and the
+                // delete button would still work later.
+                serenity::CreateInteractionResponseMessage::new()
+                    .content(text)
+                    .components(Vec::new()),
             ),
         )
         .await?;

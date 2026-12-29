@@ -784,6 +784,11 @@ async fn many_watches_change_at_once() {
         .await;
     let cancelled = interaction_response(&fake, 7).await;
     assert_eq!(content(&cancelled), "Nothing was deleted.");
+    assert_eq!(
+        cancelled["data"]["components"],
+        json!([]),
+        "the buttons are taken away"
+    );
     assert_eq!(store.watches_for_guild(GUILD_ID).await.unwrap().len(), 3);
 
     let asked_all = run_command(&fake, 8, "watch", subcommand("remove-all", json!([]))).await;
@@ -795,6 +800,11 @@ async fn many_watches_change_at_once() {
         .await;
     let deleted = interaction_response(&fake, 9).await;
     assert_eq!(content(&deleted), "Deleted 3 watches.");
+    assert_eq!(
+        deleted["data"]["components"],
+        json!([]),
+        "the buttons are taken away"
+    );
     assert!(store.watches_for_guild(GUILD_ID).await.unwrap().is_empty());
 }
 

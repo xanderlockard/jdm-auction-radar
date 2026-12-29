@@ -52,8 +52,6 @@ impl Default for CarFromJapan {
     }
 }
 
-static VALID_KEY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("valid regex"));
 static TOTAL_COUNT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("\"totalCount\":([0-9]+)").expect("valid regex"));
 static PUSH_START: &str = "self.__next_f.push(";
@@ -62,8 +60,20 @@ fn search_path(make: &str, model: &str) -> String {
     format!("cheap-used-{make}-{model}-for-sale")
 }
 
+/// Whether a key can be part of a search address. Most keys are plain
+/// lower-case words, but the site also uses `corona-mark_ii` and a few keys in
+/// Japanese, which are percent-encoded in the address.
+fn is_valid_key(key: &str) -> bool {
+    let letter = |c: char| c.is_alphanumeric() && !c.is_uppercase();
+    key.starts_with(letter)
+        && key
+            .chars()
+            // `ー` lengthens a vowel in Japanese words.
+            .all(|c| letter(c) || matches!(c, '-' | '_' | 'ー'))
+}
+
 fn check(key: &str, thing: &'static str) -> Result<(), SourceError> {
-    if VALID_KEY.is_match(key) {
+    if is_valid_key(key) {
         Ok(())
     } else {
         Err(SourceError::BadIdentifier {

@@ -175,6 +175,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_identifier_in_the_shipped_catalogue_makes_a_valid_address() {
+        let catalog = crate::catalog::Catalog::built_in();
+        let mut problems = Vec::new();
+        for source in all() {
+            let key = source.kind().key();
+            for make in catalog.makes() {
+                for model in &make.models {
+                    let Some(id) = model.source_id(key) else {
+                        continue;
+                    };
+                    let target = Target {
+                        make: make.source_id(key).unwrap_or_default().to_string(),
+                        model: id.to_string(),
+                    };
+                    if let Err(err) = source.page_urls(&target, 2) {
+                        problems.push(format!("{} {}: {err}", make.name, model.name));
+                    }
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
+    }
+
+    #[test]
     fn the_two_identities_are_told_apart() {
         let own = default_user_agent(SourceKind::CarSensor);
         let browser = default_user_agent(SourceKind::GooNet);

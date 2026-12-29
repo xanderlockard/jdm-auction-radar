@@ -61,11 +61,16 @@ static NEW_BADGE: LazyLock<Selector> = LazyLock::new(|| sel("span.new"));
 static INDEX_MODELS: LazyLock<Selector> = LazyLock::new(|| sel("a[href]"));
 static MODEL_COUNT: LazyLock<Selector> = LazyLock::new(|| sel("small"));
 
-static VALID_SLUG: LazyLock<Regex> =
+static VALID_MAKE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Z0-9][A-Z0-9_-]*$").expect("valid regex"));
+/// Model slugs are looser than make slugs: the site really uses `bB`, `iX1`,
+/// `DELICA_D:5`, `ID._BUZZ`, `MICRA_C+C` and `UP!`. None of these characters
+/// can leave the model's own folder.
+static VALID_MODEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.:+!-]*$").expect("valid regex"));
 
-fn check_slug(slug: &str, thing: &'static str) -> Result<(), SourceError> {
-    if VALID_SLUG.is_match(slug) {
+fn check_slug(slug: &str, thing: &'static str, valid: &Regex) -> Result<(), SourceError> {
+    if valid.is_match(slug) {
         Ok(())
     } else {
         Err(SourceError::BadIdentifier {
@@ -131,8 +136,8 @@ impl super::Source for GooNet {
     }
 
     fn page_urls(&self, target: &Target, pages: u8) -> Result<Vec<Url>, SourceError> {
-        check_slug(&target.make, "make slug")?;
-        check_slug(&target.model, "model slug")?;
+        check_slug(&target.make, "make slug", &VALID_MAKE)?;
+        check_slug(&target.model, "model slug", &VALID_MODEL)?;
         (1..=pages.max(1))
             .map(|page| model_page(&self.base, &target.make, &target.model, page))
             .collect::<Result<_, _>>()
@@ -212,7 +217,7 @@ impl super::Source for GooNet {
     }
 
     fn index_url(&self, make: &str) -> Result<Url, SourceError> {
-        check_slug(make, "make slug")?;
+        check_slug(make, "make slug", &VALID_MAKE)?;
         self.base
             .join(&format!("usedcars/{make}/"))
             .map_err(|_| SourceError::BadIdentifier {
@@ -327,6 +332,34 @@ mod tests {
             model: "../admin".into(),
         };
         assert!(source.page_urls(&bad, 1).is_err());
+    }
+
+    #[test]
+    fn slugs_with_the_sites_unusual_characters_are_accepted() {
+        let address = |make: &str, model: &str| {
+            GooNet::new()
+                .page_urls(
+                    &Target {
+                        make: make.into(),
+                        model: model.into(),
+                    },
+                    1,
+                )
+                .unwrap()[0]
+                .to_string()
+        };
+        assert_eq!(
+            address("TOYOTA", "bB"),
+            "https://www.goo-net-exchange.com/usedcars/TOYOTA/bB/"
+        );
+        assert_eq!(
+            address("MITSUBISHI", "DELICA_D:5"),
+            "https://www.goo-net-exchange.com/usedcars/MITSUBISHI/DELICA_D:5/"
+        );
+        assert_eq!(
+            address("VOLKSWAGEN", "UP!"),
+            "https://www.goo-net-exchange.com/usedcars/VOLKSWAGEN/UP!/"
+        );
     }
 
     #[test]

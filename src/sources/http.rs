@@ -191,10 +191,20 @@ impl Fetcher {
                         continue;
                     }
                     let final_url = response.url().clone();
-                    let text = response.text().await.map_err(|err| FetchError::Transport {
-                        url: url.to_string(),
-                        message: err.to_string(),
-                    })?;
+                    let text = match response.text().await {
+                        Ok(text) => text,
+                        Err(err) if attempts < ATTEMPTS => {
+                            tracing::warn!(url = %url, error = %err, "the connection broke off, retrying");
+                            tokio::time::sleep(Self::backoff(attempts, None)).await;
+                            continue;
+                        }
+                        Err(err) => {
+                            return Err(FetchError::Transport {
+                                url: url.to_string(),
+                                message: err.to_string(),
+                            });
+                        }
+                    };
                     if Self::retriable(status) {
                         return Err(FetchError::Status {
                             url: url.to_string(),
@@ -347,6 +357,36 @@ mod tests {
         let url = url(&server, "/flaky");
         let page = fetcher.get(&url).await.expect("recovers");
         assert_eq!(page.text, "ok");
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_breaks_off_is_retried() {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("a local port");
+        let address = listener.local_addr().expect("address");
+        tokio::spawn(async move {
+            // The first answer promises more than it delivers.
+            for body in ["hel", "hello"] {
+                let (mut stream, _) = listener.accept().await.expect("a request");
+                let _ = stream.read(&mut [0; 1024]).await;
+                let answer = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n{body}"
+                );
+                stream.write_all(answer.as_bytes()).await.expect("answer");
+            }
+        });
+        let fetcher = Fetcher::with_client(
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("client"),
+            "radar-test/1",
+            Duration::ZERO,
+        );
+        let url = format!("http://{address}/page").parse().expect("url");
+        assert_eq!(fetcher.get(&url).await.expect("recovers").text, "hello");
     }
 
     #[tokio::test(start_paused = true)]

@@ -876,6 +876,9 @@ pub async fn watch_limit_all(
     if matches!((min_year, max_year), (Some(min), Some(max)) if min > max) {
         return Err(Refusal("The earliest year must not be after the latest year.".into()).into());
     }
+    if !remove && let Some(problem) = year_conflict(&scope.watches, &filters) {
+        return Err(Refusal(problem).into());
+    }
     ctx.data()
         .store
         .limit_watches(
@@ -899,6 +902,45 @@ pub async fn watch_limit_all(
     };
     ctx.say(text).await?;
     Ok(())
+}
+
+/// Names the watches that would end up with an earliest year after their latest
+/// year, and so never match a car, if the given limits were added to their own.
+fn year_conflict(
+    watches: &[crate::store::Watch],
+    limits: &crate::store::Filters,
+) -> Option<String> {
+    let conflicts: Vec<String> = watches
+        .iter()
+        .filter(|watch| {
+            let min = limits.min_year.or(watch.filters.min_year);
+            let max = limits.max_year.or(watch.filters.max_year);
+            matches!((min, max), (Some(min), Some(max)) if min > max)
+        })
+        .map(|watch| {
+            format!(
+                "#{} {}{}",
+                watch.id,
+                watch.label(),
+                self::limits(&watch.filters)
+            )
+        })
+        .collect();
+    if conflicts.is_empty() {
+        return None;
+    }
+    let more = conflicts.len().saturating_sub(10);
+    let mut text = format!(
+        "Nothing was changed. With the years they already have, these watches would never match a car: {}",
+        list(&conflicts[..conflicts.len() - more])
+    );
+    if more > 0 {
+        let _ = write!(text, " and {more} more");
+    }
+    text.push_str(
+        ". Give both `min_year` and `max_year`, or choose `remove_limits` to replace their limits.",
+    );
+    Some(text)
 }
 
 /// Deletes every watch of one make, or every watch, after asking you to confirm.
@@ -1421,6 +1463,31 @@ mod tests {
         assert_eq!(
             one[0]["fields"][0]["value"],
             "#1 Model with a fairly long name 1"
+        );
+    }
+
+    #[test]
+    fn limits_that_clash_with_a_watchs_own_years_are_refused_by_name() {
+        let years = |min_year, max_year| crate::store::Filters {
+            min_year,
+            max_year,
+            ..crate::store::Filters::default()
+        };
+        let watches = vec![
+            watch(1, "Toyota", "Supra", true, years(None, Some(1995))),
+            watch(2, "Toyota", "Altezza", true, years(None, None)),
+        ];
+        let problem = year_conflict(&watches, &years(Some(2000), None)).expect("a problem");
+        assert!(
+            problem.contains("#1 Toyota Supra (built 1995 or earlier)"),
+            "{problem}"
+        );
+        assert!(!problem.contains("Altezza"), "{problem}");
+        assert_eq!(year_conflict(&watches, &years(Some(1995), None)), None);
+        assert_eq!(
+            year_conflict(&watches, &years(Some(2000), Some(2005))),
+            None,
+            "both years replace the watch's own"
         );
     }
 

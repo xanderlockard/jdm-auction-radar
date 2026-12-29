@@ -128,7 +128,7 @@ Four commands do what the commands above do, for every watch of one make or for 
 
 | Command | What it does |
 | --- | --- |
-| `/watch limit-all [make] [max price] [earliest year] [latest year] [max mileage] [remove limits]` | Sets limits on those watches. A limit you leave out keeps each watch's own value. `remove limits` takes every limit off them first. |
+| `/watch limit-all [make] [max price] [earliest year] [latest year] [max mileage] [remove limits]` | Sets limits on those watches. A limit you leave out keeps each watch's own value. `remove limits` takes every limit off them first. Nothing changes if a watch would end up with an earliest year after its latest year. |
 | `/watch pause-all [make]` | Pauses those watches. |
 | `/watch resume-all [make]` | Resumes those watches. |
 | `/watch remove-all [make]` | Asks you to confirm, then deletes those watches. |

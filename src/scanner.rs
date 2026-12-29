@@ -64,8 +64,33 @@ pub struct SourceReport {
     pub listings_seen: u32,
     pub new_listings: u32,
     pub alerts: u32,
-    /// Set when the site could not be read at all.
+    /// Set when the site, or at least one of its searches, could not be read.
     pub error: Option<String>,
+}
+
+/// Why one search returned nothing, and whether the others are worth trying.
+struct SearchFailure {
+    message: String,
+    /// The site itself does not answer, so further searches would fail too.
+    site_down: bool,
+}
+
+impl SearchFailure {
+    /// A problem with this search only, such as a page that is gone.
+    fn this_search(message: impl std::fmt::Display) -> Self {
+        Self {
+            message: message.to_string(),
+            site_down: false,
+        }
+    }
+
+    /// A problem that every other search on the site would run into as well.
+    fn whole_site(message: impl std::fmt::Display) -> Self {
+        Self {
+            message: message.to_string(),
+            site_down: true,
+        }
+    }
 }
 
 /// A visit to every enabled site.
@@ -318,13 +343,19 @@ impl Scanner {
             alerts: Vec::new(),
             report: SourceReport::default(),
         };
+        // A search that fails must not cost the others their results: the
+        // listings found so far are already remembered as seen, so an alert
+        // that is not sent now would never be sent.
+        let mut failures: Vec<String> = Vec::new();
         for search in searches {
             visit.report.searches += 1;
             match self.search(site, &search).await {
-                Err(err) => {
-                    visit.report.error = Some(err);
-                    tracing::error!(site = %kind, search = %search.label, "search failed");
-                    return visit.report;
+                Err(failure) => {
+                    tracing::error!(site = %kind, search = %search.label, error = %failure.message, "search failed");
+                    failures.push(format!("{}: {}", search.label, failure.message));
+                    if failure.site_down {
+                        break;
+                    }
                 }
                 Ok(listings) => {
                     visit.report.listings_seen += u32::try_from(listings.len()).unwrap_or(u32::MAX);
@@ -335,6 +366,15 @@ impl Scanner {
         let Visit {
             alerts, mut report, ..
         } = visit;
+        report.error = match failures.as_slice() {
+            [] => None,
+            [only] => Some(only.clone()),
+            [first, ..] => Some(format!(
+                "{} of {} searches failed, the first one {first}",
+                failures.len(),
+                report.searches
+            )),
+        };
         for alert in &alerts {
             if let Err(err) = self.notifier.send(alert).await {
                 match err {
@@ -364,22 +404,35 @@ impl Scanner {
     }
 
     /// Reads every result page of one search and returns its listings.
-    async fn search(&self, site: &SiteSource, search: &Search) -> Result<Vec<Listing>, String> {
+    async fn search(
+        &self,
+        site: &SiteSource,
+        search: &Search,
+    ) -> Result<Vec<Listing>, SearchFailure> {
         let urls = site
             .source
             .page_urls(&search.target, site.pages)
-            .map_err(|err| err.to_string())?;
+            .map_err(SearchFailure::this_search)?;
         let mut listings = Vec::new();
         let mut seen = HashSet::new();
         for url in &urls {
-            let page = site.fetcher.get(url).await.map_err(|err| err.to_string())?;
+            // The fetcher has already retried, so the site is down or busy.
+            let page = site
+                .fetcher
+                .get(url)
+                .await
+                .map_err(SearchFailure::whole_site)?;
             if !page.is_ok() {
-                return Err(format!("{} answered HTTP {}", url.path(), page.status));
+                return Err(SearchFailure::this_search(format!(
+                    "{} answered HTTP {}",
+                    url.path(),
+                    page.status
+                )));
             }
             let parsed = site
                 .source
                 .parse_page(&page.url, &page.text)
-                .map_err(|err: SourceError| err.to_string())?;
+                .map_err(|err: SourceError| SearchFailure::this_search(err))?;
             for listing in parsed.listings {
                 if seen.insert(listing.id.clone()) {
                     listings.push(listing);
@@ -592,6 +645,16 @@ mod tests {
 id = "toyota"
 name = "Toyota"
 source_ids = { goo_net = "TOYOTA" }
+
+[[make.model]]
+id = "altezza"
+name = "Altezza"
+source_ids = { goo_net = "ALTEZZA" }
+
+[[make.model]]
+id = "vitz"
+name = "Vitz"
+source_ids = { goo_net = "VITZ" }
 
 [[make.model]]
 id = "supra"
@@ -854,6 +917,65 @@ source_ids = { goo_net = "SUPRA" }
             .expect("the visit was recorded");
         assert_eq!(health.consecutive_failures, 1);
         assert!(health.last_error.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_failing_search_does_not_cost_the_others_their_alerts() {
+        let h = harness(false).await;
+        for model in ["altezza", "supra", "vitz"] {
+            h.store
+                .create_watch(&NewWatch {
+                    guild_id: 1,
+                    make_id: "toyota".into(),
+                    model_id: model.into(),
+                    make_name: "Toyota".into(),
+                    model_name: model.into(),
+                    role_id: None,
+                    message: None,
+                    filters: Filters::default(),
+                    created_by: 7,
+                })
+                .await
+                .unwrap();
+        }
+        // Supra sits between the two that work, and its page is gone.
+        for ids in [&["1"][..], &["2", "1"][..]] {
+            h.server.reset().await;
+            no_robots(&h.server).await;
+            for model in ["ALTEZZA", "VITZ"] {
+                let urls: Vec<String> = ids
+                    .iter()
+                    .map(|id| format!("/usedcars/TOYOTA/{model}/{model}{id}/"))
+                    .collect();
+                wiremock::Mock::given(wiremock::matchers::path(format!(
+                    "/usedcars/TOYOTA/{model}/"
+                )))
+                .respond_with(
+                    wiremock::ResponseTemplate::new(200).set_body_string(page(&urls_as_str(&urls))),
+                )
+                .mount(&h.server)
+                .await;
+            }
+            let report = h.scanner.scan().await;
+            let report = &report[&SourceKind::GooNet];
+            assert_eq!(report.searches, 3);
+            assert!(
+                report
+                    .error
+                    .as_deref()
+                    .is_some_and(|error| error.contains("Supra") && error.contains("404")),
+                "{report:?}"
+            );
+        }
+        let found: Vec<String> = h
+            .notifier
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|alert| alert.listing.id.clone())
+            .collect();
+        assert_eq!(found, ["ALTEZZA2", "VITZ2"]);
     }
 
     #[tokio::test]

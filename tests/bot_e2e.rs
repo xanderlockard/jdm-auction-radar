@@ -307,6 +307,14 @@ async fn a_stale_choice_restarts_the_flow_instead_of_failing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_button_that_no_longer_fits_says_so() {
+    let (fake, _store) = online_bot().await;
+    // The make of this old message has left the catalogue since.
+    let text = refused(&fake, 1, press(1, "watch:back:nosuchmake:model")).await;
+    assert!(text.contains("not in the catalogue any more"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn settings_are_set_and_a_test_alert_is_posted_with_them() {
     let (fake, store) = online_bot().await;
 

@@ -282,15 +282,45 @@ async fn on_event(ctx: FrameworkContext<'_>, event: &serenity::FullEvent) -> Res
         serenity::FullEvent::InteractionCreate {
             interaction: serenity::all::Interaction::Component(interaction),
         } => {
-            if commands::is_wizard(&interaction.data.custom_id) {
+            let outcome = if commands::is_wizard(&interaction.data.custom_id) {
                 on_wizard(ctx, interaction).await
             } else if let Some(removal) = commands::removal(&interaction.data.custom_id) {
                 on_removal(ctx, interaction, removal).await
             } else {
                 Ok(())
+            };
+            if let Err(error) = outcome {
+                explain_to_member(ctx, interaction, error.as_ref()).await;
             }
+            Ok(())
         }
         _ => Ok(()),
+    }
+}
+
+/// Tells the member that a dropdown or button could not do what was asked.
+/// Commands have [`report_error`] for this, which cannot answer a component.
+async fn explain_to_member(
+    ctx: FrameworkContext<'_>,
+    interaction: &ComponentInteraction,
+    error: &(dyn std::error::Error + Send + Sync + 'static),
+) {
+    let text = if let Some(refusal) = error.downcast_ref::<Refusal>() {
+        refusal.0.clone()
+    } else {
+        tracing::error!("a dropdown or button failed: {}", describe(error));
+        "Something went wrong. The details are in the bot's log.".to_string()
+    };
+    let answer = serenity::CreateInteractionResponse::Message(
+        serenity::CreateInteractionResponseMessage::new()
+            .content(text)
+            .ephemeral(true),
+    );
+    if let Err(err) = interaction
+        .create_response(ctx.serenity_context, answer)
+        .await
+    {
+        tracing::warn!(error = %err, "could not report an error to the member");
     }
 }
 

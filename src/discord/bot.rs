@@ -151,6 +151,12 @@ async fn start_up(
         bot = %ready.user.name,
         "online; slash commands are registered"
     );
+    // Discord names every server the bot is in, so the others were left while
+    // the bot was not running.
+    for server in store.servers().await? {
+        let member = ready.guilds.iter().any(|guild| guild.id.get() == server);
+        store.set_membership(server, member).await?;
+    }
     let notifier = Arc::new(super::DiscordNotifier::new(ctx.http.clone(), MESSAGE_GAP));
     let scanner = Arc::new(Scanner::new(
         store.clone(),
@@ -276,8 +282,7 @@ async fn on_event(ctx: FrameworkContext<'_>, event: &serenity::FullEvent) -> Res
         // connects, and when it is added to a server while it runs.
         serenity::FullEvent::GuildCreate { guild, .. } => on_server(ctx, guild).await,
         serenity::FullEvent::GuildDelete { incomplete, full } => {
-            on_server_lost(ctx, incomplete, full.as_ref()).await;
-            Ok(())
+            on_server_lost(ctx, incomplete, full.as_ref()).await
         }
         serenity::FullEvent::InteractionCreate {
             interaction: serenity::all::Interaction::Component(interaction),
@@ -298,6 +303,10 @@ async fn on_event(ctx: FrameworkContext<'_>, event: &serenity::FullEvent) -> Res
 /// slash commands in it so they appear there at once.
 async fn on_server(ctx: FrameworkContext<'_>, guild: &serenity::Guild) -> Result<(), BoxError> {
     ctx.user_data.servers.joined(guild.id);
+    ctx.user_data
+        .store
+        .set_membership(guild.id.get(), true)
+        .await?;
     let commands = poise::builtins::create_application_commands(&ctx.options().commands);
     if let Err(err) = guild
         .id
@@ -323,17 +332,22 @@ async fn on_server_lost(
     ctx: FrameworkContext<'_>,
     incomplete: &serenity::all::UnavailableGuild,
     full: Option<&serenity::Guild>,
-) {
+) -> Result<(), BoxError> {
     if incomplete.unavailable {
         tracing::warn!(
             server = %incomplete.id,
             "Discord cannot reach this server for a while; the bot is still a member"
         );
-        return;
+        return Ok(());
     }
     ctx.user_data.servers.left(incomplete.id);
+    ctx.user_data
+        .store
+        .set_membership(incomplete.id.get(), false)
+        .await?;
     let name = full.map_or_else(|| incomplete.id.to_string(), |guild| guild.name.clone());
     tracing::info!(server = %name, "the bot is no longer in a server");
+    Ok(())
 }
 
 /// A dropdown or button of the watch flow was used.

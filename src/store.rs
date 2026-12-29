@@ -399,7 +399,23 @@ impl Store {
         rows.iter().map(watch_from_row).collect()
     }
 
-    /// Every enabled watch, across all servers.
+    /// Notes whether the bot is a member of a server. The watches of a server
+    /// it has left are kept, but not searched for.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be written.
+    pub async fn set_membership(&self, guild_id: u64, member: bool) -> Result<(), StoreError> {
+        sqlx::query("UPDATE guild_settings SET left_at = ? WHERE guild_id = ?")
+            .bind((!member).then(|| Utc::now().timestamp()))
+            .bind(snowflake(guild_id))
+            .execute(&self.pool)
+            .await
+            .map_err(|err| StoreError::new("saving a server setting", err))?;
+        Ok(())
+    }
+
+    /// Every enabled watch, across all servers the bot is in.
     ///
     /// # Errors
     ///
@@ -408,7 +424,9 @@ impl Store {
         let rows = sqlx::query(
             "SELECT id, guild_id, make_id, make_name, model_id, model_name, role_id, message,
                     min_year, max_year, max_price_jpy, max_mileage_km, enabled, created_by, created_at, last_match_at, match_count
-             FROM watches WHERE enabled = 1 ORDER BY id",
+             FROM watches WHERE enabled = 1
+             AND guild_id NOT IN (SELECT guild_id FROM guild_settings WHERE left_at IS NOT NULL)
+             ORDER BY id",
         )
         .fetch_all(&self.pool)
             .await
@@ -852,6 +870,34 @@ fn desnowflake(id: i64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn watches_of_a_server_the_bot_left_rest_until_it_returns() {
+        let store = Store::open_in_memory().await.unwrap();
+        for guild_id in [1, 2] {
+            store
+                .create_watch(&NewWatch {
+                    guild_id,
+                    make_id: "toyota".into(),
+                    model_id: "supra".into(),
+                    make_name: "Toyota".into(),
+                    model_name: "Supra".into(),
+                    role_id: None,
+                    message: None,
+                    filters: Filters::default(),
+                    created_by: 7,
+                })
+                .await
+                .unwrap();
+        }
+        store.set_membership(1, false).await.unwrap();
+        let active = store.enabled_watches().await.unwrap();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0].guild_id, 2);
+        assert_eq!(store.watches_for_guild(1).await.unwrap().len(), 1);
+        store.set_membership(1, true).await.unwrap();
+        assert_eq!(store.enabled_watches().await.unwrap().len(), 2);
+    }
 
     async fn store() -> Store {
         Store::open_in_memory().await.expect("database")

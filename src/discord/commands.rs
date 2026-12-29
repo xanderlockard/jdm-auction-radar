@@ -1099,7 +1099,11 @@ pub async fn status(ctx: Context<'_>) -> Result<(), BoxError> {
         text.push_str("No site is enabled. Edit `config.toml` and restart the bot.\n");
     }
     let health = data.store.source_health().await?;
-    let watches = data.store.enabled_watches().await?;
+    // Only this server's own: other servers' watches are not its business.
+    let watches = match ctx.guild_id() {
+        Some(guild) => data.store.watches_for_guild(guild.get()).await?,
+        None => Vec::new(),
+    };
     for source in &sources {
         let entry = health.iter().find(|entry| entry.source == *source);
         let line = match entry {
@@ -1123,8 +1127,8 @@ pub async fn status(ctx: Context<'_>) -> Result<(), BoxError> {
     let next = data.scanner.time_until_next_visit();
     let _ = write!(
         text,
-        "\n**Watches:** {} active. Next check {}.",
-        watches.len(),
+        "\n**Watches in this server:** {} active. Next check {}.",
+        watches.iter().filter(|watch| watch.enabled).count(),
         if next.is_zero() {
             "due now".to_string()
         } else {

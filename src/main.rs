@@ -47,7 +47,8 @@ enum Command {
         #[arg(long)]
         online: bool,
     },
-    /// Check every enabled site once and print the alerts instead of posting them.
+    /// Check every enabled site once and print the alerts instead of posting
+    /// them. Changes nothing the bot remembers.
     Scan,
     /// Look up one model on the sites and print what is listed.
     Probe(Probe),
@@ -240,8 +241,44 @@ async fn scan(config_path: &Path) -> anyhow::Result<()> {
     let base_dir = base_dir(config_path);
     let config = load_config(config_path)?;
     let store = open_store(&config, &base_dir).await?;
-    let scanner = Scanner::new(store, Catalog::built_in(), &config, Arc::new(Console));
+    // Work on a copy: a listing marked as seen here would never be announced
+    // in Discord.
+    let folder = std::env::temp_dir().join(format!(
+        "jdm-auction-radar-scan-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_micros()
+    ));
+    std::fs::create_dir(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    let result = scan_copy(&store, &config, &folder.join("radar.db")).await;
+    if let Err(err) = std::fs::remove_dir_all(&folder) {
+        tracing::warn!(folder = %folder.display(), error = %err, "could not remove the copy of the database");
+    }
+    result
+}
+
+/// Checks every site with a copy of the database and prints the alerts.
+async fn scan_copy(store: &Store, config: &Config, copy: &Path) -> anyhow::Result<()> {
+    store.copy_to(copy).await?;
+    let copy = Store::open(copy).await?;
+    // Alerts are printed, so a server without an alert channel gets them too.
+    for server in copy.servers().await? {
+        if copy
+            .guild_settings(server)
+            .await?
+            .alert_channel_id
+            .is_none()
+        {
+            copy.set_guild_setting(
+                server,
+                jdm_auction_radar::store::GuildSetting::AlertChannel(Some(1)),
+            )
+            .await?;
+        }
+    }
+    let scanner = Scanner::new(copy.clone(), Catalog::built_in(), config, Arc::new(Console));
     let report = scanner.scan().await;
+    drop(scanner);
+    copy.close().await;
     if report.is_empty() {
         println!("Nothing was checked: no site is enabled, or there is no watch yet.");
     }
@@ -254,6 +291,7 @@ async fn scan(config_path: &Path) -> anyhow::Result<()> {
             ),
         }
     }
+    println!("Nothing was saved: the bot will still announce these cars in Discord.");
     Ok(())
 }
 

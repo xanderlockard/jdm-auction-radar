@@ -958,6 +958,28 @@ source_ids = { goo_net = "SUPRA" }
     }
 
     #[tokio::test]
+    async fn changes_to_a_copy_of_the_database_leave_the_original_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("radar.db")).await.unwrap();
+        watch(&store, None).await;
+        let path = dir.path().join("copy.db");
+        store.copy_to(&path).await.unwrap();
+        let copy = Store::open(&path).await.unwrap();
+        assert_eq!(copy.enabled_watches().await.unwrap().len(), 1);
+        let ids = ["1".to_string()];
+        for database in [&copy, &store] {
+            assert_eq!(
+                database
+                    .remember_listings(SourceKind::GooNet, &ids, Utc::now())
+                    .await
+                    .unwrap(),
+                ids,
+                "the listing is new to each of them"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn sites_are_visited_on_their_own_schedule() {
         let (mut h, _) = seeded(false, Arc::new(Collect::default())).await;
         // Give the site a two-second schedule.

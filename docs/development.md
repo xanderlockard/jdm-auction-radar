@@ -82,7 +82,7 @@ To see what the bot does with a real configuration but without Discord, add a wa
 cargo run -- scan
 ```
 
-`scan` checks every switched-on site once and prints alerts to the terminal instead of posting them.
+`scan` checks every switched-on site once and prints alerts to the terminal instead of posting them. It works on a copy of the database, so the bot still announces the same cars later, and the first check of a new watch is silent here too, every time.
 
 ## When a site changes its pages
 

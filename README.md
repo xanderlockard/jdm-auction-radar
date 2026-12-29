@@ -117,7 +117,7 @@ The first check of a new watch is silent: the bot only notes what is for sale ri
 | `jdm-auction-radar` or `jdm-auction-radar run` | Start the bot. |
 | `jdm-auction-radar init` | Write a `config.toml` to edit. |
 | `jdm-auction-radar doctor` | Check the setup. With `--online` it also checks the token and each site. |
-| `jdm-auction-radar scan` | Check every site once and print the alerts to the terminal. |
+| `jdm-auction-radar scan` | Check every site once and print the alerts to the terminal. The bot still posts them later. |
 | `jdm-auction-radar probe --make Toyota --model Supra` | Look up one model on the live sites. |
 | `jdm-auction-radar watch add --server <id> --make Nissan --model "Skyline GT-R" --model Silvia` | Add watches without going through Discord. Meant for adding many at once. |
 | `jdm-auction-radar watch list` | Print the watches of every server. |

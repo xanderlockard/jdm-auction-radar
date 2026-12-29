@@ -163,6 +163,26 @@ impl Store {
         Self::connect(options).await
     }
 
+    /// Writes a copy of the database to `path`, which must not exist yet. The
+    /// copy is complete even while the bot is using the original.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the copy cannot be written.
+    pub async fn copy_to(&self, path: &Path) -> Result<(), StoreError> {
+        sqlx::query("VACUUM INTO ?")
+            .bind(path.to_string_lossy().into_owned())
+            .execute(&self.pool)
+            .await
+            .map_err(|err| StoreError::new("copying the database", err))?;
+        Ok(())
+    }
+
+    /// Closes the database, so that its files can be removed.
+    pub async fn close(self) {
+        self.pool.close().await;
+    }
+
     /// An empty database in memory, for tests.
     ///
     /// # Errors

@@ -371,8 +371,13 @@ impl Scanner {
             .map_err(|err| err.to_string())?;
         let mut listings = Vec::new();
         let mut seen = HashSet::new();
-        for url in &urls {
+        for (index, url) in urls.iter().enumerate() {
             let page = site.fetcher.get(url).await.map_err(|err| err.to_string())?;
+            // `pages` is the most to read. A model with fewer cars has fewer
+            // pages, and that must not cost the cars already read.
+            if index > 0 && page.status == 404 {
+                break;
+            }
             if !page.is_ok() {
                 return Err(format!("{} answered HTTP {}", url.path(), page.status));
             }
@@ -384,6 +389,12 @@ impl Scanner {
                 if seen.insert(listing.id.clone()) {
                     listings.push(listing);
                 }
+            }
+            if parsed
+                .total
+                .is_some_and(|total| listings.len() >= total as usize)
+            {
+                break;
             }
         }
         Ok(listings)
@@ -955,6 +966,35 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[tokio::test]
+    async fn a_model_with_fewer_pages_than_configured_is_read() {
+        let mut h = harness(false).await;
+        for site in &mut h.scanner.sites {
+            site.pages = 3;
+        }
+        watch(&h.store, None).await;
+        // The page states more cars than it shows, so there may be a second
+        // page, but the site has none.
+        let more = page(&["/usedcars/TOYOTA/SUPRA/1/"]).replace("<span>1</span>", "<span>2</span>");
+        for (body, requests) in [(more, 2), (page(&["/usedcars/TOYOTA/SUPRA/1/"]), 1)] {
+            h.server.reset().await;
+            no_robots(&h.server).await;
+            wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+                .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(body))
+                .mount(&h.server)
+                .await;
+            let report = &h.scanner.scan().await[&SourceKind::GooNet];
+            assert_eq!(report.error, None);
+            assert_eq!(report.listings_seen, 1);
+            let read = h.server.received_requests().await.unwrap();
+            let pages = read
+                .iter()
+                .filter(|request| request.url.path().starts_with("/usedcars/"))
+                .count();
+            assert_eq!(pages, requests);
+        }
     }
 
     #[tokio::test]

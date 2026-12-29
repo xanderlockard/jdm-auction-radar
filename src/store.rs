@@ -617,7 +617,8 @@ impl Store {
     }
 
     /// Remembers listings as seen and returns the ones that had not been seen
-    /// before, in the order given.
+    /// before, in the order given. All of them are saved or, after an error,
+    /// none, so that none is marked as seen without being returned.
     ///
     /// # Errors
     ///
@@ -628,6 +629,8 @@ impl Store {
         listing_ids: &[String],
         now: DateTime<Utc>,
     ) -> Result<Vec<String>, StoreError> {
+        let failed = |err: sqlx::Error| StoreError::new("remembering a listing", err);
+        let mut transaction = self.pool.begin().await.map_err(failed)?;
         let mut fresh = Vec::new();
         for id in listing_ids {
             let result = sqlx::query(
@@ -637,13 +640,14 @@ impl Store {
             .bind(source.key())
             .bind(id)
             .bind(now.timestamp())
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await
-            .map_err(|err| StoreError::new("remembering a listing", err))?;
+            .map_err(failed)?;
             if result.rows_affected() > 0 {
                 fresh.push(id.clone());
             }
         }
+        transaction.commit().await.map_err(failed)?;
         Ok(fresh)
     }
 
@@ -852,6 +856,31 @@ fn desnowflake(id: i64) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn listings_are_remembered_together_or_not_at_all() {
+        let store = Store::open_in_memory().await.unwrap();
+        sqlx::query(
+            "CREATE TRIGGER fail BEFORE INSERT ON seen_listings WHEN NEW.listing_id = 'bad'
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END",
+        )
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        let ids = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let site = SourceKind::GooNet;
+        assert!(
+            store
+                .remember_listings(site, &ids(&["1", "bad"]), Utc::now())
+                .await
+                .is_err()
+        );
+        let fresh = store
+            .remember_listings(site, &ids(&["1"]), Utc::now())
+            .await
+            .unwrap();
+        assert_eq!(fresh, ["1"], "it is still new after the failure");
+    }
 
     async fn store() -> Store {
         Store::open_in_memory().await.expect("database")

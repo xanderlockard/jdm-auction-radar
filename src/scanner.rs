@@ -394,7 +394,15 @@ impl Scanner {
     async fn find_new(&self, search: &Search, listings: Vec<Listing>, visit: &mut Visit) {
         let now = Utc::now();
         let key = search.key();
-        let already_ran = self.store.is_search_seeded(&key).await.unwrap_or(true);
+        // Without this answer the listings of a first check would all be
+        // announced, so leave them for the next check.
+        let already_ran = match self.store.is_search_seeded(&key).await {
+            Ok(already_ran) => already_ran,
+            Err(err) => {
+                tracing::warn!(error = %err, "could not read the search history; skipping this search");
+                return;
+            }
+        };
         let ids: Vec<String> = listings.iter().map(|listing| listing.id.clone()).collect();
         let fresh = match self.store.remember_listings(search.source, &ids, now).await {
             Ok(fresh) => fresh,

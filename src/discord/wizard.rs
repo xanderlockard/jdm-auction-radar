@@ -290,9 +290,10 @@ pub fn show(step: &Step, catalog: &Catalog, sources: &[SourceKind]) -> Result<Vi
             let mut options = paging(page.number, page.of);
             options.insert(
                 0,
+                // Not preselected: Discord reports only a changed choice, so
+                // picking the option already selected may do nothing.
                 CreateSelectMenuOption::new(format!("All {} models", make_entry.name), ANY_MODEL)
-                    .description("Every model of this make")
-                    .default_selection(true),
+                    .description("Every model of this make"),
             );
             options.extend(page.items.iter().map(|model| {
                 CreateSelectMenuOption::new(model.name.clone(), format!("pick:{}", model.id))
@@ -566,6 +567,19 @@ mod tests {
         );
         let all = models(&catalog, &[SourceKind::CarSensor], "make3").unwrap();
         assert!(!all.iter().any(|model| model.id == "model7"));
+    }
+
+    #[test]
+    fn no_choice_is_preselected() {
+        let step = Step::Model {
+            make: "make3".into(),
+            page: 0,
+        };
+        let view = show(&step, &catalog(), &sources()).unwrap();
+        let rows = serde_json::to_value(&view.rows).unwrap();
+        let options = rows[0]["components"][0]["options"].as_array().unwrap();
+        assert!(options.len() > 1);
+        assert!(options.iter().all(|option| option["default"] != true));
     }
 
     #[test]

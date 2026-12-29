@@ -316,6 +316,8 @@ impl Scanner {
         let mut visit = Visit {
             settings: BTreeMap::new(),
             alerts: Vec::new(),
+            fresh: HashSet::new(),
+            matched: HashSet::new(),
             report: SourceReport::default(),
         };
         for search in searches {
@@ -403,6 +405,7 @@ impl Scanner {
                 return;
             }
         };
+        visit.fresh.extend(fresh.iter().cloned());
         if !already_ran {
             if let Err(err) = self.store.mark_search_seeded(&key, now).await {
                 tracing::warn!(error = %err, "could not record the search");
@@ -421,13 +424,16 @@ impl Scanner {
         let mut matched: Vec<i64> = Vec::new();
         for listing in listings
             .iter()
-            .filter(|listing| fresh.contains(&listing.id))
+            .filter(|listing| visit.fresh.contains(&listing.id))
         {
             for watch in search
                 .watches
                 .iter()
                 .filter(|watch| passes(listing, &watch.filters))
             {
+                if !visit.matched.insert((watch.id, listing.id.clone())) {
+                    continue;
+                }
                 let settings = match visit.settings.entry(watch.guild_id) {
                     std::collections::btree_map::Entry::Occupied(entry) => {
                         Some(entry.get().clone())
@@ -464,6 +470,13 @@ impl Scanner {
 struct Visit {
     settings: BTreeMap<u64, GuildSettings>,
     alerts: Vec<Alert>,
+    /// Listings first seen during this visit. Keyword searches overlap
+    /// (スカイライン also finds スカイラインGT-R), so a listing that one search
+    /// marked as seen is still new to the watches of the next.
+    fresh: HashSet<String>,
+    /// Which watch matched which listing, so that a watch behind two searches
+    /// is alerted once.
+    matched: HashSet<(i64, String)>,
     report: SourceReport,
 }
 
@@ -597,6 +610,11 @@ source_ids = { goo_net = "TOYOTA" }
 id = "supra"
 name = "Supra"
 source_ids = { goo_net = "SUPRA" }
+
+[[make.model]]
+id = "supra_rz"
+name = "Supra RZ"
+source_ids = { goo_net = "SUPRA_RZ" }
 "#,
         )
         .unwrap()
@@ -854,6 +872,56 @@ source_ids = { goo_net = "SUPRA" }
             .expect("the visit was recorded");
         assert_eq!(health.consecutive_failures, 1);
         assert!(health.last_error.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_car_found_by_two_searches_alerts_the_watches_of_both() {
+        let h = harness(false).await;
+        for model in ["supra", "supra_rz", crate::matching::ANY_MODEL] {
+            h.store
+                .create_watch(&NewWatch {
+                    guild_id: 1,
+                    make_id: "toyota".into(),
+                    model_id: model.into(),
+                    make_name: "Toyota".into(),
+                    model_name: model.into(),
+                    role_id: None,
+                    message: None,
+                    filters: Filters::default(),
+                    created_by: 7,
+                })
+                .await
+                .unwrap();
+        }
+        for ids in [&["1"][..], &["2", "1"][..]] {
+            h.server.reset().await;
+            no_robots(&h.server).await;
+            // Both searches return the same cars.
+            for path in ["/usedcars/TOYOTA/SUPRA/", "/usedcars/TOYOTA/SUPRA_RZ/"] {
+                wiremock::Mock::given(wiremock::matchers::path(path))
+                    .respond_with(
+                        wiremock::ResponseTemplate::new(200)
+                            .set_body_string(page(&urls_as_str(&listing_urls(ids)))),
+                    )
+                    .mount(&h.server)
+                    .await;
+            }
+            h.scanner.scan().await;
+        }
+        let mut alerted: Vec<(i64, String)> = h
+            .notifier
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|alert| (alert.watch_id, alert.listing.id.clone()))
+            .collect();
+        alerted.sort();
+        assert_eq!(
+            alerted,
+            [(1, "2".into()), (2, "2".into()), (3, "2".into())],
+            "every watch is alerted, and each of them once"
+        );
     }
 
     #[tokio::test]

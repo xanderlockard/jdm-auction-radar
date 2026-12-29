@@ -95,11 +95,13 @@ impl Robots {
             let value = value.trim();
             match field.as_str() {
                 "user-agent" => {
+                    // Agents named on consecutive lines share the rules below
+                    // them; only a rule ends the list of agents.
                     if !current_is_fresh {
                         groups.push(std::mem::take(&mut current));
+                        current_is_fresh = true;
                     }
                     current.agents.push(value.to_lowercase());
-                    current_is_fresh = false;
                 }
                 "allow" if !current.agents.is_empty() => {
                     current.rules.push((true, value.to_string()));
@@ -235,6 +237,18 @@ mod tests {
             RobotsVerdict::Allowed
         );
         disallowed(text, "other-bot", "https://example.com/anything");
+    }
+
+    #[test]
+    fn agents_on_consecutive_lines_share_their_rules() {
+        let text = "User-agent: *\nUser-agent: Googlebot\nDisallow: /a\n\nUser-agent: radar\nUser-agent: other\nDisallow: /b\n";
+        disallowed(text, "bot", "https://example.com/a");
+        disallowed(text, "googlebot", "https://example.com/a");
+        disallowed(text, "radar", "https://example.com/b");
+        assert_eq!(
+            check(text, "radar", "https://example.com/a"),
+            RobotsVerdict::Allowed
+        );
     }
 
     #[test]

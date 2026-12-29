@@ -325,8 +325,7 @@ pub fn show(step: &Step, catalog: &Catalog, sources: &[SourceKind]) -> Result<Vi
             };
             let sites = sites_for(ids, sources);
             let content = format!(
-                "**New watch: {label}**\nChecked on: {}.\nThe first check only notes what is listed now. \
-                 You will be alerted for cars that are listed after that.",
+                "**New watch: {label}**\nChecked on: {}.",
                 if sites.is_empty() {
                     "no enabled site".to_string()
                 } else {

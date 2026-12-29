@@ -70,10 +70,18 @@ pub async fn help(ctx: Context<'_>) -> Result<(), BoxError> {
         "**jdm-auction-radar** watches Japanese car sites and alerts this server when a car you want is newly listed.\n\n\
          1. An admin runs `/config channel`, `/config role` and `/config message` once.\n\
          2. Anyone runs `/watch add` and picks a make and a model from the dropdowns.\n\
-         3. The first check only notes what is listed; alerts start for cars listed after that.\n\n\
+         3. {first check}\n\n\
          `/watch list` shows every watch. `/watch limit`, `/watch pause` and `/watch remove` change one watch; \
          the same names ending in `-all` change every watch of a make, or every watch, at once. \
          `/test-alert` sends a sample alert. `/status` shows how the last checks went.",
+    );
+    text = text.replace(
+        "{first check}",
+        if ctx.data().config.scanner.announce_existing {
+            "The first check announces the cars that are listed; after that, alerts come for new ones."
+        } else {
+            "The first check only notes what is listed; alerts start for cars listed after that."
+        },
     );
     if sources.is_empty() {
         text.push_str("\n\n**No site is enabled yet.** Edit `config.toml` and restart the bot.");

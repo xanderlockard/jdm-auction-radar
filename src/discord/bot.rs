@@ -435,9 +435,14 @@ async fn create_watch(
         })
         .await?;
     let mut text = format!(
-        "**Watch #{} created: {}**\nThe first check only notes what is listed now. Alerts start for cars listed after that.",
+        "**Watch #{} created: {}**\n{}",
         watch.id,
-        watch.label()
+        watch.label(),
+        if app.config.scanner.announce_existing {
+            "The first check announces the cars that are listed now, and later checks the new ones."
+        } else {
+            "The first check only notes what is listed now. Alerts start for cars listed after that."
+        }
     );
     if app
         .store

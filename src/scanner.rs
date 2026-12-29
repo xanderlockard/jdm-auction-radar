@@ -403,6 +403,18 @@ impl Scanner {
                 return;
             }
         };
+        // Watches this search runs for the first time for. The model may have
+        // been checked for another watch all along.
+        let mut newcomers: HashSet<i64> = HashSet::new();
+        for watch in &search.watches {
+            match self.store.note_first_check(watch.id, &key).await {
+                Ok(true) if self.announce_existing => {
+                    newcomers.insert(watch.id);
+                }
+                Ok(_) => {}
+                Err(err) => tracing::warn!(error = %err, "could not record the search"),
+            }
+        }
         if !already_ran {
             if let Err(err) = self.store.mark_search_seeded(&key, now).await {
                 tracing::warn!(error = %err, "could not record the search");
@@ -419,13 +431,12 @@ impl Scanner {
         visit.report.new_listings += u32::try_from(fresh.len()).unwrap_or(u32::MAX);
 
         let mut matched: Vec<i64> = Vec::new();
-        for listing in listings
-            .iter()
-            .filter(|listing| fresh.contains(&listing.id))
-        {
+        for listing in &listings {
+            let is_new = fresh.contains(&listing.id);
             for watch in search
                 .watches
                 .iter()
+                .filter(|watch| is_new || newcomers.contains(&watch.id))
                 .filter(|watch| passes(listing, &watch.filters))
             {
                 let settings = match visit.settings.entry(watch.guild_id) {
@@ -828,6 +839,31 @@ source_ids = { goo_net = "SUPRA" }
         let report = h.scanner.scan().await;
         assert_eq!(report[&SourceKind::GooNet].alerts, 1);
         assert_eq!(h.notifier.0.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn existing_cars_are_announced_to_a_second_watch_too() {
+        let h = harness(true).await;
+        serve(
+            &h,
+            "/usedcars/TOYOTA/SUPRA/",
+            &urls_as_str(&listing_urls(&["8", "9"])),
+        )
+        .await;
+        let first = watch(&h.store, None).await;
+        h.scanner.scan().await;
+        let second = watch(&h.store, None).await;
+        h.scanner.scan().await;
+        h.scanner.scan().await;
+        let alerted: Vec<i64> = h
+            .notifier
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|alert| alert.watch_id)
+            .collect();
+        assert_eq!(alerted, [first, first, second, second]);
     }
 
     #[tokio::test]

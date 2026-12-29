@@ -676,6 +676,31 @@ impl Store {
         Ok(row.is_some())
     }
 
+    /// Notes that a search ran for a watch. Returns `true` when it was the
+    /// first time.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be written.
+    pub async fn note_first_check(
+        &self,
+        watch_id: i64,
+        query_key: &str,
+    ) -> Result<bool, StoreError> {
+        let result = sqlx::query(
+            "INSERT OR IGNORE INTO watch_first_checks (watch_id, query_key)
+             SELECT id, ? FROM watches WHERE id = ?
+             AND NOT EXISTS (SELECT 1 FROM watch_first_checks WHERE watch_id = ? AND query_key = '*')",
+        )
+        .bind(query_key)
+        .bind(watch_id)
+        .bind(watch_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|err| StoreError::new("recording a search", err))?;
+        Ok(result.rows_affected() > 0)
+    }
+
     /// Marks a search as run.
     ///
     /// # Errors

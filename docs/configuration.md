@@ -89,6 +89,8 @@ The database holds the watches, the servers' settings, and the listings the bot 
 
 Durations are written as `15m`, `45s`, `1h` or `1h 30m`.
 
+`seen_retention` can be between one day and ten years.
+
 The smallest allowed interval is one minute. The sites are checked by a guest, so keep intervals at 15 minutes or longer unless you have a reason not to.
 
 ## `[sources.<site>]`

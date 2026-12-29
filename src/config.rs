@@ -13,6 +13,8 @@ use serde::{Deserialize, Deserializer};
 
 /// Smallest poll interval a source may be configured with.
 pub const MIN_POLL_INTERVAL: Duration = Duration::from_secs(60);
+/// Longest time listings may be remembered: ten years.
+pub const MAX_SEEN_RETENTION: Duration = Duration::from_secs(3_650 * 24 * 3600);
 /// Largest number of result pages checked per search.
 pub const MAX_PAGES: u8 = 5;
 
@@ -185,6 +187,12 @@ impl Config {
             return Err(invalid(
                 "`scanner.seen_retention` must be at least one day so listings are not reported twice"
                     .into(),
+            ));
+        }
+
+        if self.scanner.seen_retention > MAX_SEEN_RETENTION {
+            return Err(invalid(
+                "`scanner.seen_retention` must be at most 3650 days".into(),
             ));
         }
 
@@ -411,6 +419,12 @@ enabled = true
             error_of("[sources.goo_net]\npoll_interval = \"10s\"\n")
                 .contains("sources.goo_net.poll_interval")
         );
+    }
+
+    #[test]
+    fn a_retention_no_calendar_can_hold_is_rejected() {
+        assert!(error_of("[scanner]\nseen_retention = \"300000y\"\n").contains("seen_retention"));
+        assert!(load("[scanner]\nseen_retention = \"3650d\"\n").is_ok());
     }
 
     #[test]

@@ -51,14 +51,9 @@ fn compile_pattern(pattern: &str) -> Regex {
     for ch in body.chars() {
         match ch {
             '*' => expression.push_str(".*"),
-            other => {
-                if other.is_alphanumeric() {
-                    expression.push(other);
-                } else {
-                    expression.push('\\');
-                    expression.push(other);
-                }
-            }
+            // Only characters with a meaning may be escaped; anything else,
+            // such as `・`, would make the expression invalid.
+            other => expression.push_str(&regex_lite::escape(other.encode_utf8(&mut [0; 4]))),
         }
     }
     if anchored {
@@ -336,6 +331,16 @@ mod tests {
         disallowed(text, "bot", "https://example.com/secret/x");
         assert_eq!(
             check(text, "bot", "https://example.com/secret/ok"),
+            RobotsVerdict::Allowed
+        );
+    }
+
+    #[test]
+    fn rules_with_any_character_can_be_read() {
+        let text = "User-agent: *\nDisallow: /ス・プ\nDisallow: /a(b)[c]+\\d\nDisallow: /secret\n";
+        disallowed(text, "bot", "https://example.com/secret");
+        assert_eq!(
+            check(text, "bot", "https://example.com/open"),
             RobotsVerdict::Allowed
         );
     }

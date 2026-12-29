@@ -27,6 +27,9 @@ const MESSAGE_GAP: Duration = Duration::from_millis(1100);
 /// not been added to a server.
 const SERVER_LIST_WAIT: Duration = Duration::from_secs(3);
 
+/// How long to wait before the scan loop is started again after a crash.
+const CRASH_WAIT: Duration = Duration::from_secs(60);
+
 /// Builds the HTTP client that talks to Discord's API.
 ///
 /// `proxy` replaces Discord's API address; only tests use it.
@@ -159,7 +162,7 @@ async fn start_up(
         notifier.clone(),
     ));
     let servers = Arc::new(Servers::default());
-    tokio::spawn(keep_checking(scanner.clone()));
+    tokio::spawn(keep_running(scanner.clone()));
     tokio::spawn(report_when_no_server(Arc::clone(&servers)));
     Ok(Arc::new(App {
         store,
@@ -205,6 +208,17 @@ fn explain(error: &poise::FrameworkError<'_, Arc<App>, BoxError>) -> String {
             error: Some(error), ..
         } => describe(error.as_ref()),
         other => other.to_string(),
+    }
+}
+
+/// Keeps the scan loop going. If it crashes, the bot would stay online without
+/// ever checking a site again, so say so and start it again.
+async fn keep_running(scanner: Arc<Scanner>) {
+    loop {
+        if let Err(crash) = tokio::spawn(keep_checking(scanner.clone())).await {
+            tracing::error!(error = %crash, "checking the sites crashed; trying again in a minute");
+        }
+        tokio::time::sleep(CRASH_WAIT).await;
     }
 }
 

@@ -152,7 +152,15 @@ impl Config {
         })?;
         let config: Self = toml::from_str(&text).map_err(|err| ConfigError::Parse {
             path: path.to_path_buf(),
-            message: err.message().to_string(),
+            message: match err.span() {
+                // Lines are counted from 1.
+                Some(span) => format!(
+                    "line {}: {}",
+                    text[..span.start].matches('\n').count() + 1,
+                    err.message()
+                ),
+                None => err.message().to_string(),
+            },
         })?;
         config.validate(path, known_sources)?;
         Ok(config)
@@ -395,6 +403,17 @@ enabled = true
         assert!(message.contains("poll_intervall"), "{message}");
         let message = error_of("[sources.goo_net]\nenabled = true\npages = 2\nretries = 3\n");
         assert!(message.contains("retries"), "{message}");
+    }
+
+    #[test]
+    fn errors_name_the_line() {
+        let message = error_of("[scanner]\nannounce_existing = false\npoll_interval = \"soon\"\n");
+        assert!(
+            message.contains("line 3") && message.contains("soon"),
+            "{message}"
+        );
+        let message = error_of("[scanner]\n\npoll_interval = 15m\n");
+        assert!(message.contains("line 3"), "{message}");
     }
 
     #[test]

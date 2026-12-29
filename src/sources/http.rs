@@ -163,14 +163,12 @@ impl Fetcher {
     /// Returns an error when the network fails or the site keeps answering
     /// 429/5xx after the retries.
     pub async fn get(&self, url: &Url) -> Result<Page, FetchError> {
-        self.pace(&host_key(url)).await;
-        self.get_now(url).await
-    }
-
-    async fn get_now(&self, url: &Url) -> Result<Page, FetchError> {
+        let host = host_key(url);
         let mut attempts = 0;
         loop {
             attempts += 1;
+            // A retry is a request like any other, so it waits its turn too.
+            self.pace(&host).await;
             match self.client.get(url.clone()).send().await {
                 Err(err) if attempts < ATTEMPTS => {
                     tracing::warn!(url = %url, error = %err, "request failed, retrying");
@@ -448,6 +446,25 @@ mod tests {
         assert!(sent[1] >= sent[0] + spacing, "{sent:?}");
         assert!(sent[2] >= sent[1] + spacing, "{sent:?}");
     }
+    #[tokio::test]
+    async fn a_retry_keeps_the_spacing_too() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "0"))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200))
+            .mount(&server)
+            .await;
+        let spacing = Duration::from_millis(80);
+        let fetcher = Fetcher::with_client(reqwest::Client::new(), "radar-test/1", spacing);
+        let start = std::time::Instant::now();
+        fetcher.get(&url(&server, "/a")).await.expect("recovers");
+        assert!(start.elapsed() >= spacing, "{:?}", start.elapsed());
+    }
+
     #[test]
     fn the_user_agent_is_kept_for_logs() {
         let fetcher = Fetcher::new("radar/1", Duration::from_secs(1)).expect("client");

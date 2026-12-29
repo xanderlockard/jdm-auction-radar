@@ -1070,6 +1070,9 @@ pub async fn test_alert(ctx: Context<'_>) -> Result<(), BoxError> {
         )
         .into());
     };
+    // Alerts to a channel are spaced, so this one may have to wait, and
+    // Discord wants to hear something within three seconds.
+    ctx.defer().await?;
     match data.notifier.post(&alert).await {
         Ok(()) => {
             ctx.say(format!("Sent a sample alert to <#{}>.", alert.channel_id))

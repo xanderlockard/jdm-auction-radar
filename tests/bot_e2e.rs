@@ -405,10 +405,20 @@ async fn settings_are_set_and_a_test_alert_is_posted_with_them() {
     );
 
     let test = run_command(&fake, 5, "test-alert", json!([])).await;
-    assert!(
-        content(&test).contains(&format!("Sent a sample alert to <#{CHANNEL_ID}>")),
-        "{}",
-        content(&test)
+    assert_eq!(test["type"], 5, "posting can take a moment");
+    let answer = fake
+        .request(|request| {
+            request.method.as_str() == "POST"
+                && request
+                    .url
+                    .path()
+                    .contains(&format!("/webhooks/{APP_ID}/token-5"))
+        })
+        .await;
+    let answer = body(&answer);
+    assert_eq!(
+        answer["content"],
+        format!("Sent a sample alert to <#{CHANNEL_ID}>.")
     );
     let posted = fake
         .request(|request| {

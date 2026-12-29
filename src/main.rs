@@ -22,7 +22,9 @@ use jdm_auction_radar::catalog::Catalog;
 use jdm_auction_radar::config::{Config, ConfigError};
 use jdm_auction_radar::domain::{Listing, SourceKind};
 use jdm_auction_radar::scanner::{Notifier, Scanner, SendError};
-use jdm_auction_radar::sources::{Fetcher, RobotsVerdict, Target};
+use jdm_auction_radar::sources::{
+    FetchError, Fetcher, RobotsVerdict, SearchResults, Source, Target,
+};
 use jdm_auction_radar::store::Store;
 
 #[derive(Parser)]
@@ -127,7 +129,10 @@ struct AddWatches {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // The log goes to the error output, so that what a command prints, such
+    // as the JSON of `probe`, can be passed on to another program.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
                 tracing_subscriber::EnvFilter::new("info,jdm_auction_radar=debug")
@@ -462,7 +467,15 @@ fn finish(problems: u32) -> anyhow::Result<()> {
 }
 
 async fn run_probe(config_path: &Path, probe: &Probe) -> anyhow::Result<()> {
-    let _ = config_path;
+    // Trying a site needs no configuration, but one that exists counts.
+    let config = if config_path.exists() {
+        Some(load_config(config_path)?)
+    } else {
+        None
+    };
+    let spacing = config.as_ref().map_or(Duration::from_secs(4), |config| {
+        config.scanner.request_spacing
+    });
     let catalog = Catalog::built_in();
     let make = catalog
         .find(&probe.make)
@@ -491,16 +504,18 @@ async fn run_probe(config_path: &Path, probe: &Probe) -> anyhow::Result<()> {
             .map(|key| SourceKind::from_key(key).with_context(|| format!("unknown site `{key}`")))
             .collect::<Result<_, _>>()?
     };
-    let mut total = 0usize;
+    let mut everything: Vec<Listing> = Vec::new();
+    let mut failures = 0usize;
     for kind in wanted {
         let source = jdm_auction_radar::sources::all()
             .into_iter()
             .find(|s| s.kind() == kind)
             .expect("known source");
-        let fetcher = Fetcher::new(
-            jdm_auction_radar::sources::default_user_agent(kind),
-            Duration::from_secs(4),
-        )?;
+        let agent = config
+            .as_ref()
+            .and_then(|config| config.source(kind.key()).user_agent)
+            .unwrap_or_else(|| jdm_auction_radar::sources::default_user_agent(kind).to_string());
+        let fetcher = Fetcher::new(&agent, spacing)?;
         let mut found: Vec<Listing> = Vec::new();
         let mut notes: Vec<String> = Vec::new();
         for model in &models {
@@ -509,30 +524,36 @@ async fn run_probe(config_path: &Path, probe: &Probe) -> anyhow::Result<()> {
                 continue;
             };
             let make_id = make.source_id(kind.key()).unwrap_or_default();
-            let urls = source.page_urls(
-                &Target {
-                    make: make_id.to_string(),
-                    model: model_id.to_string(),
-                },
-                1,
-            )?;
-            if let RobotsVerdict::Disallowed { rule } = fetcher.robots_verdict(&urls[0]).await? {
-                notes.push(format!("robots.txt forbids the listing pages (`{rule}`)"));
-                break;
+            let target = Target {
+                make: make_id.to_string(),
+                model: model_id.to_string(),
+            };
+            // One model that fails says nothing about the next one.
+            match probe_model(source.as_ref(), &fetcher, &target).await {
+                Ok(parsed) => {
+                    if let Some(total_on_site) = parsed.total {
+                        notes.push(format!(
+                            "{}: {} listed on the site",
+                            model.name, total_on_site
+                        ));
+                    }
+                    found.extend(parsed.listings);
+                }
+                Err(err) => {
+                    failures += 1;
+                    notes.push(format!("{}: FAILED: {err}", model.name));
+                    // The client has retried already, so the site is down.
+                    if err.is::<FetchError>() {
+                        break;
+                    }
+                }
             }
-            let page = fetcher.get(&urls[0]).await?;
-            let parsed = source.parse_page(&page.url, &page.text)?;
-            if let Some(total_on_site) = parsed.total {
-                notes.push(format!(
-                    "{}: {} listed on the site",
-                    model.name, total_on_site
-                ));
-            }
-            found.extend(parsed.listings);
         }
-        total += found.len();
         if probe.json {
-            println!("{}", serde_json::to_string_pretty(&found)?);
+            for note in &notes {
+                eprintln!("{kind}: {note}");
+            }
+            everything.extend(found);
             continue;
         }
         println!("== {kind} ==");
@@ -557,11 +578,35 @@ async fn run_probe(config_path: &Path, probe: &Probe) -> anyhow::Result<()> {
             println!("  {year}  {price:>12}  {mileage:>12}  {}", listing.title);
             println!("        {}", listing.url);
         }
+        everything.extend(found);
     }
-    if !probe.json && total == 0 {
+    if probe.json {
+        println!("{}", serde_json::to_string_pretty(&everything)?);
+    }
+    if failures > 0 {
+        bail!("{failures} lookup(s) failed");
+    }
+    if !probe.json && everything.is_empty() {
         bail!("no listings were read");
     }
     Ok(())
+}
+
+/// Reads the first result page of one model on one site.
+async fn probe_model(
+    source: &dyn Source,
+    fetcher: &Fetcher,
+    target: &Target,
+) -> anyhow::Result<SearchResults> {
+    let url = source.page_urls(target, 1)?.remove(0);
+    if let RobotsVerdict::Disallowed { rule } = fetcher.robots_verdict(&url).await? {
+        bail!("robots.txt forbids the listing pages (`{rule}`)");
+    }
+    let page = fetcher.get(&url).await?;
+    if !page.is_ok() {
+        bail!("{} answered HTTP {}", url.path(), page.status);
+    }
+    Ok(source.parse_page(&page.url, &page.text)?)
 }
 
 async fn catalog(action: CatalogAction) -> anyhow::Result<()> {

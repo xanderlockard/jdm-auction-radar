@@ -420,9 +420,9 @@ async fn create_watch(
     let Some(guild) = interaction.guild_id else {
         return Err(Refusal("Watches live in a server.".into()).into());
     };
-    let watch = app
+    let (watch, created) = app
         .store
-        .create_watch(&NewWatch {
+        .find_or_create_watch(&NewWatch {
             guild_id: guild.get(),
             make_name: make_entry.name.clone(),
             model_name,
@@ -434,6 +434,18 @@ async fn create_watch(
             created_by: interaction.user.id.get(),
         })
         .await?;
+    if !created {
+        return Ok(format!(
+            "This server already watches that: #{} {}{}. Nothing was added.",
+            watch.id,
+            watch.label(),
+            if watch.enabled {
+                ""
+            } else {
+                " (paused, `/watch resume` starts it again)"
+            }
+        ));
+    }
     let mut text = format!(
         "**Watch #{} created: {}**\nThe first check only notes what is listed now. Alerts start for cars listed after that.",
         watch.id,

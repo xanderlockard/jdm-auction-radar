@@ -317,47 +317,49 @@ impl Store {
     ///
     /// Returns an error when the watch cannot be written.
     pub async fn create_watch(&self, draft: &NewWatch) -> Result<Watch, StoreError> {
-        let now = Utc::now();
         let id = {
             let mut connection = self
                 .pool
                 .acquire()
                 .await
                 .map_err(|err| StoreError::new("saving the watch", err))?;
-            // A watch belongs to a server, so make sure the server has a row.
-            sqlx::query(
-                "INSERT OR IGNORE INTO guild_settings (guild_id, updated_at) VALUES (?, ?)",
-            )
-            .bind(snowflake(draft.guild_id))
-            .bind(now.timestamp())
-            .execute(&mut *connection)
-            .await
-            .map_err(|err| StoreError::new("saving the watch", err))?;
-            let row = sqlx::query(
-                "INSERT INTO watches (guild_id, make_id, make_name, model_id, model_name, role_id, message,
-                                      min_year, max_year, max_price_jpy, max_mileage_km, enabled, created_by, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-                 RETURNING id",
-            )
-            .bind(snowflake(draft.guild_id))
-            .bind(&draft.make_id)
-            .bind(&draft.make_name)
-            .bind(&draft.model_id)
-            .bind(&draft.model_name)
-            .bind(draft.role_id.map(snowflake))
-            .bind(&draft.message)
-            .bind(draft.filters.min_year.map(i64::from))
-            .bind(draft.filters.max_year.map(i64::from))
-            .bind(draft.filters.max_price_jpy.map(|price| price as i64))
-            .bind(draft.filters.max_mileage_km.map(i64::from))
-            .bind(snowflake(draft.created_by))
-            .bind(now.timestamp())
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(|err| StoreError::new("saving the watch", err))?;
-            row.try_get::<i64, _>(0)
-                .map_err(|err| StoreError::new("saving the watch", err))?
+            insert_watch(&mut connection, draft).await?
         };
+        self.saved_watch(id).await
+    }
+
+    /// Adds a watch unless the server already watches exactly that model.
+    /// Returns the watch, and whether it was created now.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the watches cannot be read or written.
+    pub async fn find_or_create_watch(
+        &self,
+        draft: &NewWatch,
+    ) -> Result<(Watch, bool), StoreError> {
+        let failed = |err: sqlx::Error| StoreError::new("saving the watch", err);
+        // One transaction, so that a button pressed twice cannot get past the
+        // check twice.
+        let mut transaction = self.pool.begin().await.map_err(failed)?;
+        let existing = sqlx::query(
+            "SELECT id FROM watches WHERE guild_id = ? AND make_id = ? AND model_id = ? ORDER BY id LIMIT 1",
+        )
+        .bind(snowflake(draft.guild_id))
+        .bind(&draft.make_id)
+        .bind(&draft.model_id)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(failed)?;
+        let (id, created) = match existing {
+            Some(row) => (row.try_get::<i64, _>(0).map_err(failed)?, false),
+            None => (insert_watch(&mut transaction, draft).await?, true),
+        };
+        transaction.commit().await.map_err(failed)?;
+        Ok((self.saved_watch(id).await?, created))
+    }
+
+    async fn saved_watch(&self, id: i64) -> Result<Watch, StoreError> {
         self.watch(id)
             .await?
             .ok_or_else(|| StoreError::new("saving the watch", "the watch could not be read back"))
@@ -847,6 +849,45 @@ fn snowflake(id: u64) -> i64 {
 
 fn desnowflake(id: i64) -> Option<u64> {
     u64::try_from(id).ok()
+}
+
+/// Writes a new watch and returns its ID.
+async fn insert_watch(
+    connection: &mut sqlx::SqliteConnection,
+    draft: &NewWatch,
+) -> Result<i64, StoreError> {
+    let now = Utc::now();
+    // A watch belongs to a server, so make sure the server has a row.
+    sqlx::query("INSERT OR IGNORE INTO guild_settings (guild_id, updated_at) VALUES (?, ?)")
+        .bind(snowflake(draft.guild_id))
+        .bind(now.timestamp())
+        .execute(&mut *connection)
+        .await
+        .map_err(|err| StoreError::new("saving the watch", err))?;
+    let row = sqlx::query(
+        "INSERT INTO watches (guild_id, make_id, make_name, model_id, model_name, role_id, message,
+                              min_year, max_year, max_price_jpy, max_mileage_km, enabled, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+         RETURNING id",
+    )
+    .bind(snowflake(draft.guild_id))
+    .bind(&draft.make_id)
+    .bind(&draft.make_name)
+    .bind(&draft.model_id)
+    .bind(&draft.model_name)
+    .bind(draft.role_id.map(snowflake))
+    .bind(&draft.message)
+    .bind(draft.filters.min_year.map(i64::from))
+    .bind(draft.filters.max_year.map(i64::from))
+    .bind(draft.filters.max_price_jpy.map(|price| price as i64))
+    .bind(draft.filters.max_mileage_km.map(i64::from))
+    .bind(snowflake(draft.created_by))
+    .bind(now.timestamp())
+    .fetch_one(&mut *connection)
+    .await
+    .map_err(|err| StoreError::new("saving the watch", err))?;
+    row.try_get::<i64, _>(0)
+        .map_err(|err| StoreError::new("saving the watch", err))
 }
 
 #[cfg(test)]

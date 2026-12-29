@@ -73,6 +73,8 @@ Starts a new watch with three screens:
 2. **Model.** A dropdown of the make's models, in alphabetical order, 20 at a time. The first choice is *All `<make>` models*.
 3. **Summary.** What will be watched and on which sites, with three buttons: **Create watch**, **Back** and **Cancel**.
 
+A server watches each model once. If somebody picks a model the server already watches, the bot names that watch and adds nothing.
+
 A watch alerts for every listing of its model. To narrow it down, add limits afterwards with `/watch limit`.
 
 If nobody in the server has set an alert channel yet, the bot says so when the watch is created. The watch works from then on, and its alerts start once a channel is set.

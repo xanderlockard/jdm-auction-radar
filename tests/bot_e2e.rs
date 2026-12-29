@@ -256,6 +256,20 @@ async fn a_watch_is_created_through_the_dropdowns() {
         ("toyota", "altezza")
     );
     assert_eq!(watches[0].created_by, OWNER_ID);
+
+    // Pressing the button again, or picking the same model later, adds nothing.
+    fake.event(
+        "INTERACTION_CREATE",
+        press(5, "watch:create:toyota:altezza"),
+    )
+    .await;
+    let again = interaction_response(&fake, 5).await;
+    assert!(
+        content(&again).contains("already watches that: #1 Toyota Altezza"),
+        "{}",
+        content(&again)
+    );
+    assert_eq!(store.watches_for_guild(GUILD_ID).await.unwrap().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

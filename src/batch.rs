@@ -207,18 +207,11 @@ mod tests {
     #[tokio::test]
     async fn what_the_switched_on_sites_cannot_search_is_left_out_with_the_reason() {
         let store = Store::open_in_memory().await.expect("database");
-        let added = lines(
-            &store,
-            &SITES,
-            7,
-            "Nissan",
-            &["S-CARGO", "Delorean", "Figaro"],
-        )
-        .await;
+        let added = lines(&store, &SITES, 7, "Nissan", &["Aura", "Delorean", "Figaro"]).await;
         assert_eq!(
             added,
             [
-                "Not added: no site that is switched on lists Nissan S-CARGO",
+                "Not added: no site that is switched on lists Nissan Aura",
                 "Not added: Nissan Delorean is not in the catalogue",
                 "Watch #1 created: Nissan Figaro",
             ]
@@ -226,8 +219,8 @@ mod tests {
         assert_eq!(store.watches_for_guild(7).await.expect("watches").len(), 1);
 
         // The same model goes in once a site that lists it is switched on.
-        let with_goo = lines(&store, &[GooNet], 7, "Nissan", &["S-CARGO"]).await;
-        assert_eq!(with_goo, ["Watch #2 created: Nissan S-CARGO"]);
+        let with_goo = lines(&store, &[GooNet], 7, "Nissan", &["Aura"]).await;
+        assert_eq!(with_goo, ["Watch #2 created: Nissan Aura"]);
 
         // One site listing it is enough.
         let yahoo_only = lines(&store, &SITES, 7, "Honda", &["Integra Type R"]).await;

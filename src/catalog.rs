@@ -363,6 +363,13 @@ impl Catalog {
         make.models
             .iter()
             .find(|model| model.id == model_id)
+            // A model that was joined with another one keeps its old
+            // identifier as an alias, so existing watches still find it.
+            .or_else(|| {
+                make.models
+                    .iter()
+                    .find(|model| model.aliases.iter().any(|alias| alias == model_id))
+            })
             .map(|model| (make, model))
     }
 
@@ -616,6 +623,27 @@ source_ids = { goo_net = "SKYLINE_GT-R", car_sensor = "S001" }
         assert_eq!(supra.name, "Supra");
         assert_eq!(supra.source_id("car_sensor"), Some("S086"));
         assert_eq!(supra.source_id("yahoo_auctions"), Some("スープラ"));
+    }
+
+    #[test]
+    fn popular_models_are_searched_on_every_site_under_one_name() {
+        let catalog = Catalog::built_in();
+        for (make, model, old_id) in [
+            ("porsche", "Cayenne", "cayene"),
+            ("porsche", "911", "911_serise"),
+            ("nissan", "Tiida", "tida"),
+            ("mitsubishi", "Challenger", "chalenger"),
+        ] {
+            let found = catalog
+                .make(make)
+                .and_then(|make| make.find_model(model))
+                .unwrap_or_else(|| panic!("{make} {model}"));
+            for site in ["goo_net", "car_sensor", "car_from_japan", "yahoo_auctions"] {
+                assert!(found.source_id(site).is_some(), "{model} on {site}");
+            }
+            let (_, by_old_id) = catalog.model(make, old_id).expect("the old identifier");
+            assert_eq!(by_old_id.id, found.id, "existing watches keep working");
+        }
     }
 
     #[test]

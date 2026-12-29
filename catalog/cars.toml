@@ -22,14 +22,10 @@ name = "86"
 source_ids = { car_from_japan = "86", car_sensor = "S229", goo_net = "86", yahoo_auctions = "86" }
 
 [[make.model]]
-id = "alex"
-name = "Alex"
-source_ids = { car_sensor = "S011", yahoo_auctions = "アレックス" }
-
-[[make.model]]
 id = "allex"
 name = "Allex"
-source_ids = { car_from_japan = "allex", goo_net = "ALLEX" }
+aliases = ["alex"]
+source_ids = { car_from_japan = "allex", car_sensor = "S011", goo_net = "ALLEX", yahoo_auctions = "アレックス" }
 
 [[make.model]]
 id = "allion"
@@ -1067,11 +1063,6 @@ name = "Raize"
 source_ids = { car_from_japan = "raize", car_sensor = "S247", goo_net = "RAIZE", yahoo_auctions = "ライズ" }
 
 [[make.model]]
-id = "rash"
-name = "Rash"
-source_ids = { car_sensor = "S146", yahoo_auctions = "ラッシュ" }
-
-[[make.model]]
 id = "raum"
 name = "Raum"
 source_ids = { car_from_japan = "raum", car_sensor = "S144", goo_net = "RAUM", yahoo_auctions = "ラウム" }
@@ -1129,7 +1120,8 @@ source_ids = { car_from_japan = "roomy", car_sensor = "S240", goo_net = "ROOMY",
 [[make.model]]
 id = "rush"
 name = "Rush"
-source_ids = { car_from_japan = "rush", goo_net = "RUSH" }
+aliases = ["rash"]
+source_ids = { car_from_japan = "rush", car_sensor = "S146", goo_net = "RUSH", yahoo_auctions = "ラッシュ" }
 
 [[make.model]]
 id = "sai"
@@ -1384,12 +1376,8 @@ source_ids = { car_from_japan = "vitz", car_sensor = "S018", goo_net = "VITZ", y
 [[make.model]]
 id = "voltz"
 name = "Voltz"
-source_ids = { car_from_japan = "voltz", goo_net = "VOLTZ" }
-
-[[make.model]]
-id = "vortz"
-name = "Vortz"
-source_ids = { car_sensor = "S022", yahoo_auctions = "ヴォルツ" }
+aliases = ["vortz"]
+source_ids = { car_from_japan = "voltz", car_sensor = "S022", goo_net = "VOLTZ", yahoo_auctions = "ヴォルツ" }
 
 [[make.model]]
 id = "voxy"
@@ -1947,11 +1935,6 @@ name = "Elgrand"
 source_ids = { car_from_japan = "elgrand", car_sensor = "S019", goo_net = "ELGRAND", yahoo_auctions = "エルグランド" }
 
 [[make.model]]
-id = "escargo"
-name = "Escargo"
-source_ids = { car_sensor = "S037", yahoo_auctions = "エスカルゴ" }
-
-[[make.model]]
 id = "exa"
 name = "Exa"
 source_ids = { car_from_japan = "exa", car_sensor = "S109", goo_net = "EXA", yahoo_auctions = "エクサ" }
@@ -2443,8 +2426,9 @@ source_ids = { car_from_japan = "roox", car_sensor = "S162", goo_net = "ROOX", y
 
 [[make.model]]
 id = "s_cargo"
-name = "S-CARGO"
-source_ids = { car_from_japan = "scargo", goo_net = "S-CARGO" }
+name = "S-Cargo"
+aliases = ["escargo"]
+source_ids = { car_from_japan = "scargo", car_sensor = "S037", goo_net = "S-CARGO", yahoo_auctions = "エスカルゴ" }
 
 [[make.model]]
 id = "safari"
@@ -2587,24 +2571,16 @@ name = "Terrano Regulus"
 source_ids = { car_from_japan = "terrano-regulus", car_sensor = "S064", goo_net = "TERRANO_REGULUS", yahoo_auctions = "テラノレグラス" }
 
 [[make.model]]
-id = "tida"
-name = "Tida"
-source_ids = { car_sensor = "S010", yahoo_auctions = "ティーダ" }
-
-[[make.model]]
-id = "tida_latio"
-name = "Tida Latio"
-source_ids = { car_sensor = "S009", yahoo_auctions = "ティーダラティオ" }
-
-[[make.model]]
 id = "tiida"
 name = "Tiida"
-source_ids = { car_from_japan = "tiida", goo_net = "TIIDA" }
+aliases = ["tida"]
+source_ids = { car_from_japan = "tiida", car_sensor = "S010", goo_net = "TIIDA", yahoo_auctions = "ティーダ" }
 
 [[make.model]]
 id = "tiida_latio"
 name = "Tiida Latio"
-source_ids = { car_from_japan = "tiida-latio", goo_net = "TIIDA_LATIO" }
+aliases = ["tida_latio"]
+source_ids = { car_from_japan = "tiida-latio", car_sensor = "S009", goo_net = "TIIDA_LATIO", yahoo_auctions = "ティーダラティオ" }
 
 [[make.model]]
 id = "titan"
@@ -3484,42 +3460,26 @@ source_ids = { goo_net = "BRAWNY_VAN" }
 [[make.model]]
 id = "capella"
 name = "Capella"
-source_ids = { goo_net = "CAPELLA" }
+aliases = ["capera"]
+source_ids = { car_sensor = "S029", goo_net = "CAPELLA", yahoo_auctions = "カペラ" }
 
 [[make.model]]
 id = "capella_c2"
 name = "Capella C2"
-source_ids = { goo_net = "CAPELLA_C2" }
+aliases = ["capera_c2"]
+source_ids = { car_sensor = "S031", goo_net = "CAPELLA_C2", yahoo_auctions = "カペラC2" }
 
 [[make.model]]
 id = "capella_cargo"
 name = "Capella Cargo"
-source_ids = { goo_net = "CAPELLA_CARGO" }
+aliases = ["capera_cargo"]
+source_ids = { car_sensor = "S032", goo_net = "CAPELLA_CARGO", yahoo_auctions = "カペラカーゴ" }
 
 [[make.model]]
 id = "capella_wagon"
 name = "Capella Wagon"
-source_ids = { goo_net = "CAPELLA_WAGON" }
-
-[[make.model]]
-id = "capera"
-name = "Capera"
-source_ids = { car_sensor = "S029", yahoo_auctions = "カペラ" }
-
-[[make.model]]
-id = "capera_c2"
-name = "Capera C2"
-source_ids = { car_sensor = "S031", yahoo_auctions = "カペラC2" }
-
-[[make.model]]
-id = "capera_cargo"
-name = "Capera Cargo"
-source_ids = { car_sensor = "S032", yahoo_auctions = "カペラカーゴ" }
-
-[[make.model]]
-id = "capera_wgn"
-name = "Capera Wagon"
-source_ids = { car_sensor = "S033", yahoo_auctions = "カペラワゴン" }
+aliases = ["capera_wgn"]
+source_ids = { car_sensor = "S033", goo_net = "CAPELLA_WAGON", yahoo_auctions = "カペラワゴン" }
 
 [[make.model]]
 id = "carol"
@@ -3939,12 +3899,8 @@ source_ids = { car_from_japan = "mitsubishi", car_sensor = "MI", goo_net = "MITS
 [[make.model]]
 id = "airtrek"
 name = "Airtrek"
-source_ids = { car_from_japan = "airtrek", goo_net = "AIRTREK" }
-
-[[make.model]]
-id = "airttrek"
-name = "Airttrek"
-source_ids = { car_sensor = "S026", yahoo_auctions = "エアトレック" }
+aliases = ["airttrek"]
+source_ids = { car_from_japan = "airtrek", car_sensor = "S026", goo_net = "AIRTREK", yahoo_auctions = "エアトレック" }
 
 [[make.model]]
 id = "bravo"
@@ -3957,14 +3913,10 @@ name = "Carisma"
 source_ids = { car_from_japan = "carisma" }
 
 [[make.model]]
-id = "chalenger"
-name = "Chalenger"
-source_ids = { car_sensor = "S044", yahoo_auctions = "チャレンジャー" }
-
-[[make.model]]
 id = "challenger"
 name = "Challenger"
-source_ids = { car_from_japan = "challenger", goo_net = "CHALLENGER" }
+aliases = ["chalenger"]
+source_ids = { car_from_japan = "challenger", car_sensor = "S044", goo_net = "CHALLENGER", yahoo_auctions = "チャレンジャー" }
 
 [[make.model]]
 id = "chariot"
@@ -4514,12 +4466,8 @@ source_ids = { car_from_japan = "town-box-wide" }
 [[make.model]]
 id = "triton"
 name = "Triton"
-source_ids = { car_from_japan = "triton", goo_net = "TRITON" }
-
-[[make.model]]
-id = "tryton"
-name = "Tryton"
-source_ids = { car_sensor = "S088", yahoo_auctions = "トライトン" }
+aliases = ["tryton"]
+source_ids = { car_from_japan = "triton", car_sensor = "S088", goo_net = "TRITON", yahoo_auctions = "トライトン" }
 
 [[make.model]]
 id = "d_2_4wd"
@@ -5174,17 +5122,13 @@ source_ids = { goo_net = "PALETTE_SW" }
 [[make.model]]
 id = "solio"
 name = "Solio"
-source_ids = { car_from_japan = "solio", goo_net = "SOLIO" }
+aliases = ["sorio"]
+source_ids = { car_from_japan = "solio", car_sensor = "S014", goo_net = "SOLIO", yahoo_auctions = "ソリオ" }
 
 [[make.model]]
 id = "solio_bandit"
 name = "Solio Bandit"
 source_ids = { car_from_japan = "solio-bandit", goo_net = "SOLIO_BANDIT" }
-
-[[make.model]]
-id = "sorio"
-name = "Sorio"
-source_ids = { car_sensor = "S014", yahoo_auctions = "ソリオ" }
 
 [[make.model]]
 id = "spacia"
@@ -5554,22 +5498,14 @@ source_ids = { car_from_japan = "mebius", car_sensor = "S068", goo_net = "MEBIUS
 [[make.model]]
 id = "midget"
 name = "Midget"
-source_ids = { car_from_japan = "midget", goo_net = "MIDGET" }
+aliases = ["midjet"]
+source_ids = { car_from_japan = "midget", car_sensor = "S067", goo_net = "MIDGET", yahoo_auctions = "ミゼット" }
 
 [[make.model]]
 id = "midgetii"
 name = "Midget II"
-source_ids = { car_from_japan = "midget-ii", goo_net = "MIDGETII" }
-
-[[make.model]]
-id = "midjet"
-name = "Midjet"
-source_ids = { car_sensor = "S067", yahoo_auctions = "ミゼット" }
-
-[[make.model]]
-id = "midjet_2"
-name = "Midjet 2"
-source_ids = { car_sensor = "S037", yahoo_auctions = "ミゼットII" }
+aliases = ["midjet_2"]
+source_ids = { car_from_japan = "midget-ii", car_sensor = "S037", goo_net = "MIDGETII", yahoo_auctions = "ミゼットII" }
 
 [[make.model]]
 id = "mira"
@@ -7192,14 +7128,10 @@ name = "Vanagon"
 source_ids = { car_from_japan = "vanagon", car_sensor = "S019", goo_net = "VANAGON", yahoo_auctions = "ヴァナゴン" }
 
 [[make.model]]
-id = "vent"
-name = "Vent"
-source_ids = { car_sensor = "S002", yahoo_auctions = "ヴェント" }
-
-[[make.model]]
 id = "vento"
 name = "Vento"
-source_ids = { car_from_japan = "vento", goo_net = "VENTO" }
+aliases = ["vent"]
+source_ids = { car_from_japan = "vento", car_sensor = "S002", goo_net = "VENTO", yahoo_auctions = "ヴェント" }
 
 [[make.model]]
 id = "volkswagen_cc"
@@ -7749,7 +7681,8 @@ source_ids = { car_from_japan = "cooper-convertible" }
 [[make.model]]
 id = "mini"
 name = "Mini"
-source_ids = { goo_net = "MINI" }
+aliases = ["mni"]
+source_ids = { car_sensor = "S001", goo_net = "MINI", yahoo_auctions = "ミニ" }
 
 [[make.model]]
 id = "mini_aceman"
@@ -7785,11 +7718,6 @@ source_ids = { car_sensor = "S007", yahoo_auctions = "ミニペースマン" }
 id = "mini_roadstar"
 name = "Mini Roadstar"
 source_ids = { car_sensor = "S006", yahoo_auctions = "ミニロードスター" }
-
-[[make.model]]
-id = "mni"
-name = "Mni"
-source_ids = { car_sensor = "S001", yahoo_auctions = "ミニ" }
 
 [[make.model]]
 id = "mni_convertible"
@@ -8034,12 +7962,8 @@ source_ids = { goo_net = "550" }
 [[make.model]]
 id = "718_boxster"
 name = "718 Boxster"
-source_ids = { car_from_japan = "718-boxster", goo_net = "718_BOXSTER" }
-
-[[make.model]]
-id = "718_boxter"
-name = "718 Boxter"
-source_ids = { car_sensor = "S019", yahoo_auctions = "718ボクスター" }
+aliases = ["718_boxter"]
+source_ids = { car_from_japan = "718-boxster", car_sensor = "S019", goo_net = "718_BOXSTER", yahoo_auctions = "718ボクスター" }
 
 [[make.model]]
 id = "718_cayman"
@@ -8054,7 +7978,8 @@ source_ids = { car_from_japan = "718-spyder", car_sensor = "S022", goo_net = "71
 [[make.model]]
 id = "911"
 name = "911"
-source_ids = { car_from_japan = "911", goo_net = "911" }
+aliases = ["911_serise"]
+source_ids = { car_from_japan = "911", car_sensor = "S001", goo_net = "911", yahoo_auctions = "911" }
 
 [[make.model]]
 id = "911_dakar"
@@ -8062,13 +7987,8 @@ name = "911 Dakar"
 source_ids = { car_sensor = "S027", yahoo_auctions = "911 ダカール" }
 
 [[make.model]]
-id = "911_serise"
-name = "911 Serise"
-source_ids = { car_sensor = "S001", yahoo_auctions = "911" }
-
-[[make.model]]
 id = "911_serise_cabriolet"
-name = "911 Serise Cabriolet"
+name = "911 Cabriolet"
 source_ids = { car_sensor = "S002", yahoo_auctions = "911カブリオレ" }
 
 [[make.model]]
@@ -8109,12 +8029,8 @@ source_ids = { car_from_japan = "968", car_sensor = "S004", goo_net = "968", yah
 [[make.model]]
 id = "boxster"
 name = "Boxster"
-source_ids = { car_from_japan = "boxster", goo_net = "BOXSTER" }
-
-[[make.model]]
-id = "boxter"
-name = "Boxter"
-source_ids = { car_sensor = "S007", yahoo_auctions = "ボクスター" }
+aliases = ["boxter"]
+source_ids = { car_from_japan = "boxster", car_sensor = "S007", goo_net = "BOXSTER", yahoo_auctions = "ボクスター" }
 
 [[make.model]]
 id = "carrera_gt"
@@ -8122,24 +8038,16 @@ name = "Carrera GT"
 source_ids = { car_sensor = "S014", yahoo_auctions = "カレラGT" }
 
 [[make.model]]
-id = "cayene"
-name = "Cayene"
-source_ids = { car_sensor = "S008", yahoo_auctions = "カイエン" }
-
-[[make.model]]
-id = "cayene_coupe"
-name = "Cayene Coupe"
-source_ids = { car_sensor = "S023", yahoo_auctions = "カイエンクーペ" }
-
-[[make.model]]
 id = "cayenne"
 name = "Cayenne"
-source_ids = { car_from_japan = "cayenne", goo_net = "CAYENNE" }
+aliases = ["cayene"]
+source_ids = { car_from_japan = "cayenne", car_sensor = "S008", goo_net = "CAYENNE", yahoo_auctions = "カイエン" }
 
 [[make.model]]
 id = "cayenne_coupe"
 name = "Cayenne Coupe"
-source_ids = { goo_net = "CAYENNE_COUPE" }
+aliases = ["cayene_coupe"]
+source_ids = { car_sensor = "S023", goo_net = "CAYENNE_COUPE", yahoo_auctions = "カイエンクーペ" }
 
 [[make.model]]
 id = "cayenne_electric"

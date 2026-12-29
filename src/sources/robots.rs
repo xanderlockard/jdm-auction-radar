@@ -29,13 +29,37 @@ pub struct Robots {
 }
 
 impl Rule {
-    fn new(allow: bool, pattern: String) -> Self {
+    fn new(allow: bool, pattern: &str) -> Self {
+        let pattern = encoded(pattern);
         Self {
             allow,
             regex: compile_pattern(&pattern),
             pattern,
         }
     }
+}
+
+/// Writes a path the way addresses carry it: anything beyond ASCII as `%E3`,
+/// with upper-case digits. Files and addresses use either form, so both sides
+/// are brought to this one before they are compared.
+fn encoded(path: &str) -> String {
+    let mut out = String::with_capacity(path.len());
+    let mut bytes = path.bytes().peekable();
+    while let Some(byte) = bytes.next() {
+        if !byte.is_ascii() {
+            out.push_str(&format!("%{byte:02X}"));
+            continue;
+        }
+        out.push(char::from(byte));
+        if byte == b'%' {
+            for _ in 0..2 {
+                if let Some(digit) = bytes.next_if(u8::is_ascii_hexdigit) {
+                    out.push(char::from(digit.to_ascii_uppercase()));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Compiles a robots.txt path pattern (`*` matches any text, a trailing `$`
@@ -147,7 +171,7 @@ impl Robots {
             .iter()
             .flat_map(|group| group.rules.iter())
             .filter(|(_, pattern)| !pattern.is_empty())
-            .map(|(allow, pattern)| Rule::new(*allow, pattern.clone()))
+            .map(|(allow, pattern)| Rule::new(*allow, pattern))
             .collect();
         Self { rules }
     }
@@ -160,6 +184,7 @@ impl Robots {
             Some(query) => format!("{path}?{query}"),
             None => path.to_string(),
         };
+        let target = encoded(&target);
 
         let mut best: Option<&Rule> = None;
         for rule in &self.rules {
@@ -338,6 +363,23 @@ mod tests {
             check(text, "bot", "https://example.com/secret/ok"),
             RobotsVerdict::Allowed
         );
+    }
+
+    #[test]
+    fn rules_in_japanese_match_however_they_are_written() {
+        for rule in [
+            "/carsearch/スープラ",
+            "/carsearch/%E3%82%B9%E3%83%BC%E3%83%97%E3%83%A9",
+            "/carsearch/%e3%82%b9%e3%83%bc%e3%83%97%e3%83%a9",
+        ] {
+            let text = format!("User-agent: *\nDisallow: {rule}\n");
+            disallowed(&text, "bot", "https://example.com/carsearch/スープラ?b=51");
+            assert_eq!(
+                check(&text, "bot", "https://example.com/carsearch/シルビア"),
+                RobotsVerdict::Allowed
+            );
+        }
+        assert_eq!(encoded("/100%/a%2fb"), "/100%/a%2Fb");
     }
 
     #[test]

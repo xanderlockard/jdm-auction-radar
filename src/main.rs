@@ -204,7 +204,12 @@ async fn run(config_path: &Path) -> anyhow::Result<()> {
     let sources = SourceKind::ALL
         .iter()
         .filter(|kind| config.source(kind.key()).enabled)
-        .map(ToString::to_string)
+        .map(|kind| {
+            format!(
+                "{kind} every {}",
+                jdm_auction_radar::config::format_duration(config.poll_interval_for(kind.key()))
+            )
+        })
         .collect::<Vec<_>>();
     if sources.is_empty() {
         println!(
@@ -212,11 +217,7 @@ async fn run(config_path: &Path) -> anyhow::Result<()> {
             config_path.display()
         );
     } else {
-        println!(
-            "Checking {} every {}.",
-            sources.join(", "),
-            jdm_auction_radar::config::format_duration(config.scanner.poll_interval)
-        );
+        println!("Checking {}.", sources.join(", "));
     }
     let http = jdm_auction_radar::discord::http_client(&token, None);
     jdm_auction_radar::discord::run(http, store, catalog, config).await
@@ -442,6 +443,11 @@ async fn doctor(config_path: &Path, online: bool) -> anyhow::Result<()> {
             }
         };
         match verdict {
+            RobotsVerdict::Disallowed { rule } if !settings.respect_robots => {
+                println!(
+                    "{kind}: robots.txt forbids the listing pages (`{rule}`), and is ignored because of `respect_robots = false`"
+                );
+            }
             RobotsVerdict::Disallowed { rule } => {
                 println!("{kind}: skipped, robots.txt forbids the listing pages (`{rule}`)");
                 problems += 1;

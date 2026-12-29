@@ -112,6 +112,8 @@ pub struct Scanner {
     intervals: BTreeMap<SourceKind, Duration>,
     /// When each site is next due for a visit.
     due: Mutex<BTreeMap<SourceKind, Instant>>,
+    /// Held during a check, so `/scan` and the schedule take turns.
+    checking: Mutex<()>,
 }
 
 /// The longest the scanner sleeps before looking at the clock again.
@@ -160,6 +162,7 @@ impl Scanner {
                 .unwrap_or(chrono::Duration::days(14)),
             intervals,
             due: Mutex::new(BTreeMap::new()),
+            checking: Mutex::new(()),
         }
     }
 
@@ -176,8 +179,10 @@ impl Scanner {
     }
 
     /// Checks every site now, whatever the schedule says, and restarts every
-    /// site's waiting time. Returns what each visit achieved.
+    /// site's waiting time. Returns what each visit achieved. Waits for a check
+    /// that is already running to finish first.
     pub async fn scan(&self) -> ScanReport {
+        let _turn = self.checking.lock().await;
         let report = self.scan_sites(None).await;
         let every: Vec<SourceKind> = self.sites.iter().map(|site| site.source.kind()).collect();
         self.restart_waits(&every, Instant::now()).await;
@@ -187,6 +192,9 @@ impl Scanner {
     /// Checks the sites whose waiting time is over and restarts their waiting
     /// time. Returns an empty map when no site is due.
     pub async fn tick(&self) -> ScanReport {
+        // Look at the clock only once it is this check's turn: the one before
+        // may have visited the sites that were due.
+        let _turn = self.checking.lock().await;
         let now = Instant::now();
         let due: Vec<SourceKind> = {
             let timers = self.due.lock().await;
@@ -955,6 +963,28 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[tokio::test]
+    async fn a_check_waits_for_the_one_that_is_running() {
+        let h = harness(false).await;
+        watch(&h.store, None).await;
+        no_robots(&h.server).await;
+        let body = page(&["/usedcars/TOYOTA/SUPRA/1/"]);
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_string(body)
+                    .set_delay(Duration::from_millis(100)),
+            )
+            .expect(1)
+            .mount(&h.server)
+            .await;
+        // The site is due for both, but the second finds it already visited.
+        let (by_hand, scheduled) = tokio::join!(h.scanner.scan(), h.scanner.tick());
+        assert_eq!(by_hand[&SourceKind::GooNet].searches, 1);
+        assert!(scheduled.is_empty(), "{scheduled:?}");
+        h.server.verify().await;
     }
 
     #[tokio::test]

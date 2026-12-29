@@ -56,7 +56,10 @@ impl Default for CarSensor {
     }
 }
 
-static CASSETTE: LazyLock<Selector> = LazyLock::new(|| sel("div.cassette.js_listTableCassette"));
+// When a model has few cars the page adds "similar" ones of other models in
+// the same markup, told apart only by an extra class.
+static CASSETTE: LazyLock<Selector> =
+    LazyLock::new(|| sel("div.cassette.js_listTableCassette:not(.js-similarCas)"));
 static RESULT_WRAP: LazyLock<Selector> = LazyLock::new(|| sel("div.cassetteWrap.js-mainCassette"));
 static TITLE_LINK: LazyLock<Selector> = LazyLock::new(|| sel("h3.cassetteMain__title a"));
 static MAKE: LazyLock<Selector> = LazyLock::new(|| sel("div.cassetteMain__carInfoContainer > p"));
@@ -596,6 +599,21 @@ mod tests {
             source.parse_page(&url, "<html><body>メンテナンス中</body></html>"),
             Err(SourceError::LayoutChanged { .. })
         ));
+    }
+
+    #[test]
+    fn similar_cars_of_other_models_are_not_results() {
+        let (source, url) = page();
+        let body = fixture!(supra_newest.html);
+        let start = body
+            .find("cassette js_listTableCassette")
+            .expect("the page has listings");
+        let mut similar = body.to_string();
+        similar.insert_str(start, "js-similarCas ");
+        let all = source.parse_page(&url, body).unwrap().listings;
+        let found = source.parse_page(&url, &similar).unwrap().listings;
+        assert_eq!(found.len(), all.len() - 1);
+        assert_eq!(found[0].id, all[1].id, "the similar car is left out");
     }
 
     #[test]

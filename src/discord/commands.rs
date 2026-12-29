@@ -128,6 +128,7 @@ pub async fn config_show(ctx: Context<'_>) -> Result<(), BoxError> {
 pub async fn config_channel(
     ctx: Context<'_>,
     #[description = "The channel to post alerts to; leave out to see the current one"]
+    #[channel_types("Text", "News")]
     channel: Option<serenity::PartialChannel>,
 ) -> Result<(), BoxError> {
     let store = &ctx.data().store;
@@ -1269,6 +1270,16 @@ mod tests {
             check_options(name, &command["options"], &mut problems);
         }
         assert!(problems.is_empty(), "{problems:#?}");
+        let options = json[1]["options"].as_array().expect("config subcommands");
+        let channel = options
+            .iter()
+            .find(|option| option["name"] == "channel")
+            .expect("/config channel");
+        assert_eq!(
+            channel["options"][0]["channel_types"],
+            serde_json::json!([0, 5]),
+            "alerts can only be posted in text and announcement channels"
+        );
         assert_eq!(
             sent_to_discord.len(),
             6,

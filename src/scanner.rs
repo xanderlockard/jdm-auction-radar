@@ -203,7 +203,9 @@ impl Scanner {
             return BTreeMap::new();
         }
         let report = self.scan_sites(Some(&due)).await;
-        self.restart_waits(&due, now).await;
+        // Count from the end: a check that takes longer than the interval
+        // would otherwise be due again at once, and the site never left alone.
+        self.restart_waits(&due, Instant::now()).await;
         report
     }
 
@@ -1010,6 +1012,46 @@ source_ids = { goo_net = "SUPRA" }
             "the waiting time restarted"
         );
     }
+    #[tokio::test]
+    async fn the_waiting_time_starts_when_a_check_ends() {
+        let (h, _) = seeded(false, Arc::new(Collect::default())).await;
+        let interval = Duration::from_millis(500);
+        let mut quick = config(false);
+        quick.scanner.poll_interval = interval;
+        let scanner = Scanner::with_sites(
+            h.store.clone(),
+            catalog(),
+            &quick,
+            h.notifier.clone(),
+            vec![SiteSource {
+                source: Box::new(crate::sources::GooNet::with_base(
+                    Url::parse(&h.server.uri()).unwrap().join("/").unwrap(),
+                )),
+                fetcher: Arc::new(Fetcher::with_client(
+                    reqwest::Client::new(),
+                    "radar-test/1",
+                    Duration::ZERO,
+                )),
+                pages: 1,
+                respect_robots: false,
+            }],
+        );
+        h.server.reset().await;
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_string(page(&["/usedcars/TOYOTA/SUPRA/1/"]))
+                    .set_delay(interval),
+            )
+            .mount(&h.server)
+            .await;
+        scanner.tick().await;
+        assert!(
+            scanner.time_until_next_visit() > interval / 2,
+            "the check took the whole interval, and the site still gets its pause"
+        );
+    }
+
     #[tokio::test(start_paused = true)]
     async fn messages_to_a_channel_are_spaced_and_channels_do_not_wait_for_each_other() {
         let pacer = MessagePacer::new(Duration::from_secs(2));

@@ -335,22 +335,33 @@ impl Scanner {
         let Visit {
             alerts, mut report, ..
         } = visit;
+        let mut unavailable: HashSet<u64> = HashSet::new();
         for alert in &alerts {
+            if unavailable.contains(&alert.channel_id) {
+                continue;
+            }
             if let Err(err) = self.notifier.send(alert).await {
                 match err {
                     SendError::ChannelUnavailable => {
                         // Stop trying until the server picks an alert channel again.
-                        let _ = self
+                        unavailable.insert(alert.channel_id);
+                        match self
                             .store
-                            .set_guild_setting(
-                                alert.guild_id,
-                                crate::store::GuildSetting::AlertChannel(None),
-                            )
-                            .await;
-                        tracing::warn!(
-                            guild = alert.guild_id,
-                            "the bot can no longer post in the alert channel; alerts are paused until /config channel is set again"
-                        );
+                            .clear_alert_channel(alert.guild_id, alert.channel_id)
+                            .await
+                        {
+                            Ok(true) => tracing::warn!(
+                                guild = alert.guild_id,
+                                "the bot can no longer post in the alert channel; alerts are paused until /config channel is set again"
+                            ),
+                            Ok(false) => tracing::warn!(
+                                guild = alert.guild_id,
+                                "the bot can no longer post in the old alert channel; the server has already chosen another"
+                            ),
+                            Err(err) => {
+                                tracing::warn!(error = %err, "could not pause a server's alerts");
+                            }
+                        }
                     }
                     SendError::Other(ref message) => {
                         tracing::warn!(site = %kind, watch = alert.watch_id, error = %message, "alert was not delivered");
@@ -954,6 +965,47 @@ source_ids = { goo_net = "SUPRA" }
             h.store.watch(1).await.unwrap().unwrap().match_count,
             1,
             "the match is still counted"
+        );
+    }
+
+    /// Refuses the old channel, and lets an administrator choose another one
+    /// just before that.
+    struct Moved(StdMutex<Option<Store>>, StdMutex<u32>);
+
+    #[async_trait::async_trait]
+    impl Notifier for Moved {
+        async fn send(&self, alert: &Alert) -> Result<(), SendError> {
+            *self.1.lock().unwrap() += 1;
+            let store = self.0.lock().unwrap().clone().expect("set by the test");
+            store
+                .set_guild_setting(
+                    alert.guild_id,
+                    crate::store::GuildSetting::AlertChannel(Some(999)),
+                )
+                .await
+                .unwrap();
+            Err(SendError::ChannelUnavailable)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_old_channel_does_not_erase_the_new_one() {
+        let notifier = Arc::new(Moved(StdMutex::new(None), StdMutex::new(0)));
+        let (h, _) = seeded(false, notifier.clone()).await;
+        *notifier.0.lock().unwrap() = Some(h.store.clone());
+        serve(
+            &h,
+            "/usedcars/TOYOTA/SUPRA/",
+            &urls_as_str(&listing_urls(&["1", "2", "3"])),
+        )
+        .await;
+        h.scanner.scan().await;
+        let settings = h.store.guild_settings(1).await.unwrap();
+        assert_eq!(settings.alert_channel_id, Some(999));
+        assert_eq!(
+            *notifier.1.lock().unwrap(),
+            1,
+            "a channel that refused one alert is not tried with the next"
         );
     }
 

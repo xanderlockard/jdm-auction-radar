@@ -311,6 +311,30 @@ impl Store {
             .map_err(|err| StoreError::new("saving a server setting", err))
     }
 
+    /// Removes a server's alert channel, but only if it is still the given one.
+    /// Returns `false` when the server has chosen another channel meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the setting cannot be written.
+    pub async fn clear_alert_channel(
+        &self,
+        guild_id: u64,
+        channel_id: u64,
+    ) -> Result<bool, StoreError> {
+        let result = sqlx::query(
+            "UPDATE guild_settings SET alert_channel_id = NULL, updated_at = ?
+             WHERE guild_id = ? AND alert_channel_id = ?",
+        )
+        .bind(Utc::now().timestamp())
+        .bind(snowflake(guild_id))
+        .bind(snowflake(channel_id))
+        .execute(&self.pool)
+        .await
+        .map_err(|err| StoreError::new("saving a server setting", err))?;
+        Ok(result.rows_affected() > 0)
+    }
+
     /// Adds a watch and returns it with its ID.
     ///
     /// # Errors

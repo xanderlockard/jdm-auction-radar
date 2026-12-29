@@ -1120,7 +1120,8 @@ pub async fn status(ctx: Context<'_>) -> Result<(), BoxError> {
         };
         let _ = writeln!(text, "**{}**: {}", source, line);
     }
-    let next = data.scanner.time_until_next_visit();
+    // Whole seconds: nobody needs the nanoseconds.
+    let next = std::time::Duration::from_secs(data.scanner.time_until_next_visit().as_secs());
     let _ = write!(
         text,
         "\n**Watches:** {} active. Next check {}.",

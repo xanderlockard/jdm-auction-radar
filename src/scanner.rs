@@ -224,7 +224,13 @@ impl Scanner {
             })
             .min()
             .unwrap_or(MAX_SLEEP)
-            .min(MAX_SLEEP)
+    }
+
+    /// How long the scan loop may sleep: until the next site is due, but not
+    /// so long that it misses a change of the clock.
+    #[must_use]
+    pub fn sleep_time(&self) -> Duration {
+        self.time_until_next_visit().min(MAX_SLEEP)
     }
 
     async fn restart_waits(&self, kinds: &[SourceKind], now: Instant) {
@@ -955,6 +961,18 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[tokio::test]
+    async fn the_real_time_until_the_next_check_is_reported() {
+        // The harness checks each site every 15 minutes, the default.
+        let (h, _) = seeded(false, Arc::new(Collect::default())).await;
+        let wait = h.scanner.time_until_next_visit();
+        assert!(
+            wait > Duration::from_secs(14 * 60) && wait <= Duration::from_secs(15 * 60),
+            "{wait:?}"
+        );
+        assert_eq!(h.scanner.sleep_time(), MAX_SLEEP);
     }
 
     #[tokio::test]

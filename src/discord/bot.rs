@@ -223,7 +223,7 @@ async fn keep_checking(scanner: Arc<Scanner>) {
                 }
             }
         }
-        tokio::time::sleep(scanner.time_until_next_visit()).await;
+        tokio::time::sleep(scanner.sleep_time()).await;
     }
 }
 

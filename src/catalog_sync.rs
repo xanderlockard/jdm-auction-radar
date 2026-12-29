@@ -104,6 +104,16 @@ pub fn read_catalog_files(
                 make.id
             ));
         }
+        if let Some(key) = make
+            .ids
+            .keys()
+            .find(|key| SourceKind::from_key(key).is_none())
+        {
+            return Err(format!(
+                "makes.toml: `{key}` in make `{}` is not a site this bot knows",
+                make.id
+            ));
+        }
     }
     for fix in &fixes.fix {
         if fix.name.is_none() && !fix.hide {
@@ -888,6 +898,12 @@ mod tests {
         let error =
             read_catalog_files("[[make]]\nid = \"a\"\nname = \"A\"\n", "").expect_err("no ids");
         assert!(error.contains("no site identifiers"), "{error}");
+        let error = read_catalog_files(
+            "[[make]]\nid = \"a\"\nname = \"A\"\nids = { goonet = \"A\" }\n",
+            "",
+        )
+        .expect_err("a mistyped site");
+        assert!(error.contains("`goonet`"), "{error}");
         let error = read_catalog_files(
             "[[make]]\nid = \"a\"\nname = \"A\"\nids = { goo_net = \"A\" }\n",
             "[[fix]]\nmake = \"a\"\n",

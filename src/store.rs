@@ -667,9 +667,16 @@ impl Store {
     /// # Errors
     ///
     /// Returns an error when the database cannot be read.
-    pub async fn is_search_seeded(&self, query_key: &str) -> Result<bool, StoreError> {
-        let row = sqlx::query("SELECT 1 FROM query_seeds WHERE query_key = ?")
+    /// A search that last ran before `cutoff` counts as new: the listings it
+    /// had seen are forgotten by then.
+    pub async fn is_search_seeded(
+        &self,
+        query_key: &str,
+        cutoff: DateTime<Utc>,
+    ) -> Result<bool, StoreError> {
+        let row = sqlx::query("SELECT 1 FROM query_seeds WHERE query_key = ? AND last_run_at >= ?")
             .bind(query_key)
+            .bind(cutoff.timestamp())
             .fetch_optional(&self.pool)
             .await
             .map_err(|err| StoreError::new("reading search history", err))?;
@@ -686,12 +693,47 @@ impl Store {
         query_key: &str,
         now: DateTime<Utc>,
     ) -> Result<(), StoreError> {
-        sqlx::query("INSERT OR IGNORE INTO query_seeds (query_key, seeded_at) VALUES (?, ?)")
-            .bind(query_key)
-            .bind(now.timestamp())
-            .execute(&self.pool)
+        sqlx::query(
+            "INSERT INTO query_seeds (query_key, seeded_at, last_run_at) VALUES (?, ?, ?)
+             ON CONFLICT (query_key) DO UPDATE SET last_run_at = excluded.last_run_at",
+        )
+        .bind(query_key)
+        .bind(now.timestamp())
+        .bind(now.timestamp())
+        .execute(&self.pool)
+        .await
+        .map_err(|err| StoreError::new("recording a search", err))?;
+        Ok(())
+    }
+
+    /// Forgets the searches of a site that no active watch needs any more, so
+    /// that the first check is silent again when a watch needs one later.
+    /// `needed` holds the keys of the searches to keep.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be read or written.
+    pub async fn forget_other_searches(
+        &self,
+        source: SourceKind,
+        needed: &[String],
+    ) -> Result<(), StoreError> {
+        let failed = |err: sqlx::Error| StoreError::new("forgetting unused searches", err);
+        let prefix = format!("{}|", source.key());
+        let rows = sqlx::query("SELECT query_key FROM query_seeds")
+            .fetch_all(&self.pool)
             .await
-            .map_err(|err| StoreError::new("recording a search", err))?;
+            .map_err(failed)?;
+        for row in rows {
+            let key: String = row.try_get(0).map_err(failed)?;
+            if key.starts_with(&prefix) && !needed.contains(&key) {
+                sqlx::query("DELETE FROM query_seeds WHERE query_key = ?")
+                    .bind(&key)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(failed)?;
+            }
+        }
         Ok(())
     }
 
@@ -1025,7 +1067,12 @@ mod tests {
     #[tokio::test]
     async fn searches_are_marked_as_run_once() {
         let store = store().await;
-        assert!(!store.is_search_seeded("car_sensor|TO|S086").await.unwrap());
+        let cutoff = Utc::now() - chrono::Duration::days(14);
+        let seeded = |key: &'static str| {
+            let store = store.clone();
+            async move { store.is_search_seeded(key, cutoff).await.unwrap() }
+        };
+        assert!(!seeded("car_sensor|TO|S086").await);
         store
             .mark_search_seeded("car_sensor|TO|S086", Utc::now())
             .await
@@ -1034,8 +1081,18 @@ mod tests {
             .mark_search_seeded("car_sensor|TO|S086", Utc::now())
             .await
             .unwrap();
-        assert!(store.is_search_seeded("car_sensor|TO|S086").await.unwrap());
-        assert!(!store.is_search_seeded("car_sensor|TO|S087").await.unwrap());
+        assert!(seeded("car_sensor|TO|S086").await);
+        assert!(!seeded("car_sensor|TO|S087").await);
+        assert!(
+            !store
+                .is_search_seeded(
+                    "car_sensor|TO|S086",
+                    Utc::now() + chrono::Duration::days(14)
+                )
+                .await
+                .unwrap(),
+            "a search that has not run for long starts over"
+        );
     }
 
     #[tokio::test]

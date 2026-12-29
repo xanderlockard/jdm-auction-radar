@@ -285,6 +285,10 @@ impl Scanner {
         let kind = site.source.kind();
         let mut report = SourceReport::default();
         let searches = plan(watches, &[kind], &self.catalog);
+        let needed: Vec<String> = searches.iter().map(Search::key).collect();
+        if let Err(err) = self.store.forget_other_searches(kind, &needed).await {
+            tracing::warn!(error = %err, "could not forget the searches no watch needs");
+        }
         if searches.is_empty() {
             return report;
         }
@@ -394,7 +398,11 @@ impl Scanner {
     async fn find_new(&self, search: &Search, listings: Vec<Listing>, visit: &mut Visit) {
         let now = Utc::now();
         let key = search.key();
-        let already_ran = self.store.is_search_seeded(&key).await.unwrap_or(true);
+        let already_ran = self
+            .store
+            .is_search_seeded(&key, now - self.seen_retention)
+            .await
+            .unwrap_or(true);
         let ids: Vec<String> = listings.iter().map(|listing| listing.id.clone()).collect();
         let fresh = match self.store.remember_listings(search.source, &ids, now).await {
             Ok(fresh) => fresh,
@@ -403,18 +411,16 @@ impl Scanner {
                 return;
             }
         };
-        if !already_ran {
-            if let Err(err) = self.store.mark_search_seeded(&key, now).await {
-                tracing::warn!(error = %err, "could not record the search");
-            }
-            if !self.announce_existing {
-                tracing::info!(
-                    search = %search.label,
-                    listings = listings.len(),
-                    "first check of this search: remembering what is listed, no alerts"
-                );
-                return;
-            }
+        if let Err(err) = self.store.mark_search_seeded(&key, now).await {
+            tracing::warn!(error = %err, "could not record the search");
+        }
+        if !already_ran && !self.announce_existing {
+            tracing::info!(
+                search = %search.label,
+                listings = listings.len(),
+                "first check of this search: remembering what is listed, no alerts"
+            );
+            return;
         }
         visit.report.new_listings += u32::try_from(fresh.len()).unwrap_or(u32::MAX);
 
@@ -955,6 +961,33 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[tokio::test]
+    async fn the_first_check_after_a_pause_is_silent() {
+        let notifier = Arc::new(Collect::default());
+        let (h, watch) = seeded(false, notifier.clone()).await;
+        let show = async |ids: &[&str]| {
+            serve(
+                &h,
+                "/usedcars/TOYOTA/SUPRA/",
+                &urls_as_str(&listing_urls(ids)),
+            )
+            .await;
+            h.scanner.scan().await;
+        };
+        h.store.set_watch_enabled(watch, 1, false).await.unwrap();
+        show(&["1", "2"]).await;
+        h.store.set_watch_enabled(watch, 1, true).await.unwrap();
+        show(&["1", "2", "3"]).await;
+        assert!(
+            notifier.0.lock().unwrap().is_empty(),
+            "cars listed during the pause are only noted"
+        );
+        show(&["1", "2", "3", "4"]).await;
+        let alerts = notifier.0.lock().unwrap();
+        assert_eq!(alerts.len(), 1);
+        assert_eq!(alerts[0].listing.id, "4");
     }
 
     #[tokio::test]

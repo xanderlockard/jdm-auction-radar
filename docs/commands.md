@@ -116,7 +116,7 @@ Every limit you leave out is removed from the watch, so running the command with
 
 ### `/watch pause <id>` and `/watch resume <id>`
 
-A paused watch is kept but not checked, so it stops alerting until it is resumed.
+A paused watch is kept but not checked, so it stops alerting until it is resumed. The first check after that is silent, like the first check of a new watch, unless another watch kept the model checked in the meantime.
 
 ### `/watch remove <id>`
 

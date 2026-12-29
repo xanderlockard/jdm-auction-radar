@@ -15,6 +15,8 @@ use serenity::builder::{
     CreateActionRow, CreateButton, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
 };
 
+use serenity::model::channel::ReactionType;
+
 use crate::catalog::Catalog;
 use crate::domain::SourceKind;
 
@@ -344,16 +346,23 @@ pub fn show(step: &Step, catalog: &Catalog, sources: &[SourceKind]) -> Result<Vi
                     .style(serenity::model::application::ButtonStyle::Primary),
                 CreateButton::new(Button::Back.id(step))
                     .label("Back")
-                    .emoji('◀')
+                    .emoji(icon("◀\u{fe0f}"))
                     .style(serenity::model::application::ButtonStyle::Secondary),
                 CreateButton::new(Button::Cancel.id(step))
                     .label("Cancel")
-                    .emoji('✖')
+                    .emoji(icon("✖\u{fe0f}"))
                     .style(serenity::model::application::ButtonStyle::Secondary),
             ])];
             Ok(View { content, rows })
         }
     }
+}
+
+/// An icon for a button. `◀` and `✖` are plain text symbols on their own and
+/// become emoji only with the variation selector behind them, which is the
+/// form Discord knows.
+fn icon(emoji: &str) -> ReactionType {
+    ReactionType::Unicode(emoji.to_string())
 }
 
 fn source_keys(sources: &[SourceKind]) -> Vec<&str> {
@@ -566,6 +575,23 @@ mod tests {
         );
         let all = models(&catalog, &[SourceKind::CarSensor], "make3").unwrap();
         assert!(!all.iter().any(|model| model.id == "model7"));
+    }
+
+    #[test]
+    fn button_icons_are_emoji_and_not_text_symbols() {
+        let step = Step::Confirm {
+            make: "make3".into(),
+            model: "model1".into(),
+        };
+        let view = show(&step, &catalog(), &sources()).unwrap();
+        let rows = serde_json::to_value(&view.rows).unwrap();
+        let icons: Vec<&str> = rows[0]["components"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|button| button["emoji"]["name"].as_str())
+            .collect();
+        assert_eq!(icons, ["🔔", "◀\u{fe0f}", "✖\u{fe0f}"]);
     }
 
     #[test]

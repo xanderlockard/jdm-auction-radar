@@ -17,11 +17,12 @@ type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// The most text one section of the watch overview holds, under Discord's
 /// limit for one embed field.
 const SECTION_BUDGET: usize = 1_000;
-/// The most text one embed of the overview holds in total, under Discord's
-/// limit of 6,000 characters with room for the title.
-const EMBED_BUDGET: usize = 5_000;
-/// The most embeds Discord shows in one message.
-const EMBEDS_PER_MESSAGE: usize = 10;
+/// The most text the sections of the overview hold together. Discord allows
+/// 6,000 characters for all embeds of a message combined; the rest is room for
+/// the titles, the introduction and the note about what is not shown.
+const OVERVIEW_BUDGET: usize = 5_300;
+/// The most fields one embed can have.
+const FIELDS_PER_EMBED: usize = 25;
 
 pub fn commands() -> Vec<poise::Command<std::sync::Arc<App>, BoxError>> {
     vec![
@@ -432,44 +433,29 @@ fn overview_embeds(overview: &Overview) -> Vec<serenity::CreateEmbed> {
         sections.push((section_title(make, part), lines));
     }
 
-    // Discord caps one embed at 25 fields and 6,000 characters, and one
-    // message at 10 embeds. Whatever does not fit is counted at the end.
+    // Whatever does not fit in one message is counted at the end.
     let total = sections.len();
-    let mut embeds: Vec<Vec<(String, String)>> = Vec::new();
-    let mut group: Vec<(String, String)> = Vec::new();
     let mut characters = 0;
-    for section in sections {
-        let size = section.0.len() + section.1.len();
-        if !group.is_empty() && (group.len() == 25 || characters + size > EMBED_BUDGET) {
-            embeds.push(std::mem::take(&mut group));
-            characters = 0;
-        }
-        characters += size;
-        group.push(section);
-    }
-    if !group.is_empty() {
-        embeds.push(group);
-    }
-    if embeds.len() > EMBEDS_PER_MESSAGE {
-        embeds.truncate(EMBEDS_PER_MESSAGE);
-        let mut shown: usize = embeds.iter().map(Vec::len).sum();
-        let last = embeds.last_mut().expect("at least one embed");
-        if last.len() == 25 {
-            last.pop();
-            shown -= 1;
-        }
-        last.push((
+    let mut shown: Vec<(String, String)> = sections
+        .into_iter()
+        .take_while(|(name, value)| {
+            characters += name.chars().count() + value.chars().count();
+            characters <= OVERVIEW_BUDGET
+        })
+        .collect();
+    if shown.len() < total {
+        shown.push((
             "Not shown".to_string(),
             format!(
                 "{} more sections. Use `/watch list` with a make to narrow it down.",
-                total - shown
+                total - shown.len()
             ),
         ));
     }
 
     let hint = "Use `/watch show` with a watch's number for details. `/watch limit-all`, `/watch pause-all` and `/watch remove-all` change every watch of a make at once.";
-    let mut out = Vec::with_capacity(embeds.len());
-    for (index, group) in embeds.into_iter().enumerate() {
+    let mut out = Vec::new();
+    for (index, group) in shown.chunks(FIELDS_PER_EMBED).enumerate() {
         let mut embed = serenity::CreateEmbed::new();
         embed = if index == 0 {
             embed
@@ -1381,10 +1367,12 @@ mod tests {
 
         assert!(embeds.len() <= 10, "{} embeds", embeds.len());
         let mut lines_shown = 0;
+        // Discord counts the text of all embeds together.
+        let mut characters = 0;
         for embed in embeds {
             let fields = embed["fields"].as_array().expect("fields");
             assert!(fields.len() <= 25, "{} fields", fields.len());
-            let mut characters = embed["title"].as_str().map_or(0, str::len)
+            characters += embed["title"].as_str().map_or(0, str::len)
                 + embed["description"].as_str().map_or(0, str::len);
             for field in fields {
                 let name = field["name"].as_str().unwrap_or_default();
@@ -1395,8 +1383,11 @@ mod tests {
                     lines_shown += value.lines().count();
                 }
             }
-            assert!(characters <= 6_000, "{characters} characters in one embed");
         }
+        assert!(
+            (5_000..=6_000).contains(&characters),
+            "{characters} characters in one message"
+        );
         assert!(
             lines_shown < watches.len(),
             "what does not fit is left out and counted"

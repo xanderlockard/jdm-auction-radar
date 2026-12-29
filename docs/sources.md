@@ -76,6 +76,7 @@ For every watch, each check requests one results page per switched-on site that 
 **What to know:**
 
 - The search matches the words in a listing's title. A search for スープラ can also return parts, damaged cars and cars sold for parts. Read each alert's title.
+- When no title contains the search words, Yahoo shows loosely related cars instead. The bot ignores those.
 - Titles and most details are in Japanese.
 - The bot does not bid. It only tells you that an auction exists.
 - Yahoo has a page for each model as well, but `robots.txt` forbids sorting those pages by newest. Sorting the search results is allowed, so that is what the bot uses.

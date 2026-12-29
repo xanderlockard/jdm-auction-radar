@@ -64,6 +64,17 @@ struct ResultPage {
     items: Vec<Item>,
     #[serde(default)]
     total_results_available: Option<u64>,
+    #[serde(default)]
+    metadata: Metadata,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Metadata {
+    /// No title contains the keyword, so the page shows thousands of loosely
+    /// related cars instead.
+    #[serde(default)]
+    is_vector_search: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -247,6 +258,12 @@ impl super::Source for YahooAuctions {
                 .ok_or_else(Self::changed)?,
         )
         .map_err(|_| Self::changed())?;
+        if page.metadata.is_vector_search {
+            return Ok(SearchResults {
+                listings: Vec::new(),
+                total: Some(0),
+            });
+        }
 
         let mut listings = Vec::new();
         for item in page.items {
@@ -567,6 +584,16 @@ mod tests {
         ));
         let wrong = r#"<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{}}}</script>"#;
         assert!(source.parse_page(&url, wrong).is_err());
+    }
+
+    #[test]
+    fn loosely_related_cars_are_not_results() {
+        let (source, url) = page();
+        let body = fixture!(supra_newest.html)
+            .replace("\"isVectorSearch\":false", "\"isVectorSearch\":true");
+        let parsed = source.parse_page(&url, &body).expect("a result page");
+        assert!(parsed.listings.is_empty());
+        assert_eq!(parsed.total, Some(0));
     }
 
     #[test]

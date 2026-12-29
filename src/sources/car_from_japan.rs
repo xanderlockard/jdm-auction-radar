@@ -265,7 +265,7 @@ impl super::Source for CarFromJapan {
         for record in typed_objects(&decoded, "CarSchema") {
             let Ok(car) = serde_json::from_str::<Car>(&record) else {
                 let start = record.chars().take(120).collect::<String>();
-                tracing::debug!(record = %start, "skipping a listing record I could not read");
+                tracing::warn!(record = %start, "skipping a listing record I could not read");
                 continue;
             };
             if car.car_url.is_none() {

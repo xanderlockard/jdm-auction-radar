@@ -371,7 +371,7 @@ impl Scanner {
             .map_err(|err| err.to_string())?;
         let mut listings = Vec::new();
         let mut seen = HashSet::new();
-        for url in &urls {
+        for (index, url) in urls.iter().enumerate() {
             let page = site.fetcher.get(url).await.map_err(|err| err.to_string())?;
             if !page.is_ok() {
                 return Err(format!("{} answered HTTP {}", url.path(), page.status));
@@ -380,6 +380,17 @@ impl Scanner {
                 .source
                 .parse_page(&page.url, &page.text)
                 .map_err(|err: SourceError| err.to_string())?;
+            // The page says there are cars, but none could be read. That is
+            // a changed page, not a model nobody sells.
+            if index == 0
+                && parsed.listings.is_empty()
+                && let Some(total) = parsed.total.filter(|total| *total > 0)
+            {
+                return Err(format!(
+                    "{} says it has {total} listings, but none could be read; the site's layout may have changed",
+                    url.path()
+                ));
+            }
             for listing in parsed.listings {
                 if seen.insert(listing.id.clone()) {
                     listings.push(listing);
@@ -854,6 +865,26 @@ source_ids = { goo_net = "SUPRA" }
             .expect("the visit was recorded");
         assert_eq!(health.consecutive_failures, 1);
         assert!(health.last_error.is_some());
+    }
+
+    #[tokio::test]
+    async fn listings_that_cannot_be_read_are_a_failure_and_not_an_empty_page() {
+        let h = harness(false).await;
+        watch(&h.store, None).await;
+        no_robots(&h.server).await;
+        let changed = page(&["/usedcars/TOYOTA/SUPRA/1/"]).replace("spread_link_new_tab", "link");
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+            .respond_with(wiremock::ResponseTemplate::new(200).set_body_string(changed))
+            .mount(&h.server)
+            .await;
+        let report = h.scanner.scan().await;
+        assert!(
+            report[&SourceKind::GooNet]
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("1 listings")),
+            "{report:?}"
+        );
     }
 
     #[tokio::test]

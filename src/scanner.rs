@@ -12,6 +12,7 @@ use std::time::Duration;
 use chrono::Utc;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+use url::Url;
 
 use crate::alert::{Alert, build};
 use crate::catalog::Catalog;
@@ -283,36 +284,10 @@ impl Scanner {
 
     async fn visit(&self, site: &SiteSource, watches: &[crate::store::Watch]) -> SourceReport {
         let kind = site.source.kind();
-        let mut report = SourceReport::default();
         let searches = plan(watches, &[kind], &self.catalog);
         if searches.is_empty() {
-            return report;
+            return SourceReport::default();
         }
-        if site.respect_robots {
-            let first = match site.source.page_urls(&searches[0].target, 1) {
-                Ok(mut urls) => urls.remove(0),
-                Err(err) => {
-                    report.error = Some(err.to_string());
-                    return report;
-                }
-            };
-            match site.fetcher.robots_verdict(&first).await {
-                Ok(RobotsVerdict::Disallowed { rule }) => {
-                    report.error = Some(format!(
-                        "skipped: the site's robots.txt forbids {} (rule `{rule}`)",
-                        first.path()
-                    ));
-                    tracing::warn!(site = %kind, rule, "robots.txt forbids the listing pages; site skipped");
-                    return report;
-                }
-                Ok(RobotsVerdict::Allowed) => {}
-                Err(err) => {
-                    report.error = Some(format!("could not read robots.txt: {err}"));
-                    return report;
-                }
-            }
-        }
-
         let mut visit = Visit {
             settings: BTreeMap::new(),
             alerts: Vec::new(),
@@ -320,7 +295,20 @@ impl Scanner {
         };
         for search in searches {
             visit.report.searches += 1;
-            match self.search(site, &search).await {
+            let urls = match permitted_pages(site, &search).await {
+                Ok(urls) => urls,
+                Err(NoPages::Forbidden(reason)) => {
+                    tracing::warn!(site = %kind, search = %search.label, reason, "search skipped");
+                    visit.report.error.get_or_insert(reason);
+                    continue;
+                }
+                Err(NoPages::Failed(reason)) => {
+                    tracing::error!(site = %kind, search = %search.label, "search failed");
+                    visit.report.error = Some(reason);
+                    return visit.report;
+                }
+            };
+            match self.search(site, &urls).await {
                 Err(err) => {
                     visit.report.error = Some(err);
                     tracing::error!(site = %kind, search = %search.label, "search failed");
@@ -363,15 +351,11 @@ impl Scanner {
         report
     }
 
-    /// Reads every result page of one search and returns its listings.
-    async fn search(&self, site: &SiteSource, search: &Search) -> Result<Vec<Listing>, String> {
-        let urls = site
-            .source
-            .page_urls(&search.target, site.pages)
-            .map_err(|err| err.to_string())?;
+    /// Reads the result pages of one search and returns their listings.
+    async fn search(&self, site: &SiteSource, urls: &[Url]) -> Result<Vec<Listing>, String> {
         let mut listings = Vec::new();
         let mut seen = HashSet::new();
-        for url in &urls {
+        for url in urls {
             let page = site.fetcher.get(url).await.map_err(|err| err.to_string())?;
             if !page.is_ok() {
                 return Err(format!("{} answered HTTP {}", url.path(), page.status));
@@ -460,6 +444,45 @@ impl Scanner {
     }
 }
 
+/// Why no page of a search may be read.
+enum NoPages {
+    /// The site's robots.txt forbids it. Other searches may still be allowed.
+    Forbidden(String),
+    /// The addresses could not be made, or robots.txt could not be read.
+    Failed(String),
+}
+
+/// The pages of a search that the site's robots.txt allows. Its rules can
+/// name single models or paging addresses, so every page is checked. The file
+/// itself is read once a day.
+async fn permitted_pages(site: &SiteSource, search: &Search) -> Result<Vec<Url>, NoPages> {
+    let urls = site
+        .source
+        .page_urls(&search.target, site.pages)
+        .map_err(|err| NoPages::Failed(err.to_string()))?;
+    if !site.respect_robots {
+        return Ok(urls);
+    }
+    let mut permitted = Vec::new();
+    for url in urls {
+        match site.fetcher.robots_verdict(&url).await {
+            Ok(RobotsVerdict::Allowed) => permitted.push(url),
+            // Later pages without the first are of no use.
+            Ok(RobotsVerdict::Disallowed { rule }) if permitted.is_empty() => {
+                return Err(NoPages::Forbidden(format!(
+                    "skipped: the site's robots.txt forbids {} (rule `{rule}`)",
+                    url.path()
+                )));
+            }
+            Ok(RobotsVerdict::Disallowed { .. }) => break,
+            Err(err) => {
+                return Err(NoPages::Failed(format!("could not read robots.txt: {err}")));
+            }
+        }
+    }
+    Ok(permitted)
+}
+
 /// What one visit to a site collects along the way.
 struct Visit {
     settings: BTreeMap<u64, GuildSettings>,
@@ -505,7 +528,6 @@ mod tests {
     use super::*;
     use crate::store::{Filters, NewWatch};
     use std::sync::Mutex as StdMutex;
-    use url::Url;
 
     /// A notifier that keeps what it was given.
     #[derive(Default)]
@@ -592,6 +614,11 @@ mod tests {
 id = "toyota"
 name = "Toyota"
 source_ids = { goo_net = "TOYOTA" }
+
+[[make.model]]
+id = "altezza"
+name = "Altezza"
+source_ids = { goo_net = "ALTEZZA" }
 
 [[make.model]]
 id = "supra"
@@ -890,6 +917,56 @@ source_ids = { goo_net = "SUPRA" }
                 .is_some_and(|error| error.contains("robots.txt"))
         );
         assert!(notifier.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn robots_txt_is_applied_to_every_page() {
+        let h = harness(false).await;
+        h.store
+            .create_watch(&NewWatch {
+                guild_id: 1,
+                make_id: "toyota".into(),
+                model_id: crate::matching::ANY_MODEL.into(),
+                make_name: "Toyota".into(),
+                model_name: "all models".into(),
+                role_id: None,
+                message: None,
+                filters: Filters::default(),
+                created_by: 7,
+            })
+            .await
+            .unwrap();
+        h.server.reset().await;
+        wiremock::Mock::given(wiremock::matchers::path("/robots.txt"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_string("User-agent: *\nDisallow: /usedcars/TOYOTA/ALTEZZA/\n"),
+            )
+            .mount(&h.server)
+            .await;
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/ALTEZZA/"))
+            .respond_with(wiremock::ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&h.server)
+            .await;
+        wiremock::Mock::given(wiremock::matchers::path("/usedcars/TOYOTA/SUPRA/"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .set_body_string(page(&["/usedcars/TOYOTA/SUPRA/1/"])),
+            )
+            .expect(1)
+            .mount(&h.server)
+            .await;
+        let report = &h.scanner.scan().await[&SourceKind::GooNet];
+        assert_eq!(report.listings_seen, 1, "the allowed model is still read");
+        assert!(
+            report
+                .error
+                .as_deref()
+                .is_some_and(|error| error.contains("ALTEZZA")),
+            "{report:?}"
+        );
+        h.server.verify().await;
     }
 
     #[tokio::test]

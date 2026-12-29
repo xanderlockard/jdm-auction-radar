@@ -17,7 +17,7 @@ For every watch, each check requests one results page per switched-on site that 
 
 - Requests to one site are spaced by `request_spacing`, 4 seconds by default.
 - Sites are checked one after another, never at the same time.
-- Each site's `robots.txt` is read once a day. If it forbids the listing pages, the site is skipped and `/status` says so. This can be switched off per site with `respect_robots = false`, which is your decision to make.
+- Each site's `robots.txt` is read once a day. Every page is checked against it. A search whose pages it forbids is skipped and `/status` says so. This can be switched off per site with `respect_robots = false`, which is your decision to make.
 - A site that changes its pages or blocks the bot is reported as failing in `/status` and in the log, with the reason.
 
 ## CARSENSOR

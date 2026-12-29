@@ -11,7 +11,7 @@ use chrono::{DateTime, Utc};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
-use crate::domain::SourceKind;
+use crate::domain::{Listing, SourceKind};
 
 /// A database problem, with the operation that caused it.
 #[derive(Debug, thiserror::Error)]
@@ -119,6 +119,16 @@ pub struct SourceHealth {
     pub consecutive_failures: u32,
     pub last_error: Option<String>,
     pub last_listing_count: Option<u32>,
+}
+
+/// An alert that still has to be posted.
+#[derive(Debug, Clone)]
+pub struct PendingAlert {
+    pub id: i64,
+    pub watch_id: i64,
+    pub listing: Listing,
+    /// How often posting it has failed so far.
+    pub attempts: u32,
 }
 
 /// The outcome of one visit to a site, for the health record.
@@ -628,6 +638,27 @@ impl Store {
         listing_ids: &[String],
         now: DateTime<Utc>,
     ) -> Result<Vec<String>, StoreError> {
+        self.remember_and_queue(source, listing_ids, now, |_| Vec::new())
+            .await
+    }
+
+    /// Remembers listings like [`Store::remember_listings`], and in the same
+    /// transaction queues the alerts `alerts` asks for, given the listings that
+    /// are new. Either both are saved or neither is, so a listing is never
+    /// marked as seen while its alert is lost.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be written.
+    pub async fn remember_and_queue(
+        &self,
+        source: SourceKind,
+        listing_ids: &[String],
+        now: DateTime<Utc>,
+        alerts: impl FnOnce(&[String]) -> Vec<(i64, Listing)> + Send,
+    ) -> Result<Vec<String>, StoreError> {
+        let failed = |err: sqlx::Error| StoreError::new("remembering a listing", err);
+        let mut transaction = self.pool.begin().await.map_err(failed)?;
         let mut fresh = Vec::new();
         for id in listing_ids {
             let result = sqlx::query(
@@ -637,14 +668,91 @@ impl Store {
             .bind(source.key())
             .bind(id)
             .bind(now.timestamp())
-            .execute(&self.pool)
+            .execute(&mut *transaction)
             .await
-            .map_err(|err| StoreError::new("remembering a listing", err))?;
+            .map_err(failed)?;
             if result.rows_affected() > 0 {
                 fresh.push(id.clone());
             }
         }
+        for (watch_id, listing) in alerts(&fresh) {
+            let listing = serde_json::to_string(&listing)
+                .map_err(|err| StoreError::new("queueing an alert", err))?;
+            // The watch may have been deleted while the site was being read.
+            sqlx::query(
+                "INSERT INTO pending_alerts (watch_id, source, listing, queued_at)
+                 SELECT id, ?, ?, ? FROM watches WHERE id = ?",
+            )
+            .bind(source.key())
+            .bind(listing)
+            .bind(now.timestamp())
+            .bind(watch_id)
+            .execute(&mut *transaction)
+            .await
+            .map_err(|err| StoreError::new("queueing an alert", err))?;
+        }
+        transaction.commit().await.map_err(failed)?;
         Ok(fresh)
+    }
+
+    /// The alerts for one site's listings that still have to be posted, oldest
+    /// first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be read.
+    pub async fn pending_alerts(
+        &self,
+        source: SourceKind,
+    ) -> Result<Vec<PendingAlert>, StoreError> {
+        let failed = |err: sqlx::Error| StoreError::new("reading the queued alerts", err);
+        let rows = sqlx::query(
+            "SELECT id, watch_id, listing, attempts FROM pending_alerts WHERE source = ? ORDER BY id",
+        )
+        .bind(source.key())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(failed)?;
+        rows.iter()
+            .map(|row| {
+                let listing: String = row.try_get(2).map_err(failed)?;
+                Ok(PendingAlert {
+                    id: row.try_get(0).map_err(failed)?,
+                    watch_id: row.try_get(1).map_err(failed)?,
+                    listing: serde_json::from_str(&listing)
+                        .map_err(|err| StoreError::new("reading the queued alerts", err))?,
+                    attempts: row.try_get(3).map_err(failed)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Takes an alert off the queue: it was posted, or never can be.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be written.
+    pub async fn drop_pending_alert(&self, id: i64) -> Result<(), StoreError> {
+        sqlx::query("DELETE FROM pending_alerts WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|err| StoreError::new("removing a queued alert", err))?;
+        Ok(())
+    }
+
+    /// Notes that posting an alert failed, and leaves it on the queue.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the database cannot be written.
+    pub async fn pending_alert_failed(&self, id: i64) -> Result<(), StoreError> {
+        sqlx::query("UPDATE pending_alerts SET attempts = attempts + 1 WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|err| StoreError::new("updating a queued alert", err))?;
+        Ok(())
     }
 
     /// Forgets listings first seen before `cutoff`.

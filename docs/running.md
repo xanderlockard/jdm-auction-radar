@@ -12,7 +12,7 @@ cargo run --release
 
 It prints which sites it checks and how often, then stays running. A line like `alerts sent site=CARSENSOR new=1 alerts=1` means it posted an alert.
 
-Stop it with `Ctrl+C`. It disconnects from Discord and saves nothing on the way out, because everything is already saved as it happens.
+Stop it with `Ctrl+C`. It disconnects from Discord and saves nothing on the way out, because everything is already saved as it happens. An alert that was found but not posted yet, because the bot was stopped or Discord did not answer, is posted at the next check of its site. After five failed attempts it is dropped.
 
 ## What you need each time
 

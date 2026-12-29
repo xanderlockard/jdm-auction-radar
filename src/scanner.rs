@@ -19,7 +19,7 @@ use crate::config::Config;
 use crate::domain::{Listing, SourceKind};
 use crate::matching::{Search, passes, plan};
 use crate::sources::{Fetcher, RobotsVerdict, Source, SourceError};
-use crate::store::{GuildSettings, ScanOutcome, Store};
+use crate::store::{GuildSettings, PendingAlert, ScanOutcome, Store, StoreError};
 
 /// Why an alert could not be delivered.
 #[derive(Debug, thiserror::Error)]
@@ -112,7 +112,13 @@ pub struct Scanner {
     intervals: BTreeMap<SourceKind, Duration>,
     /// When each site is next due for a visit.
     due: Mutex<BTreeMap<SourceKind, Instant>>,
+    /// Held while queued alerts are posted, so that two checks at the same
+    /// time do not post the same one twice.
+    delivering: Mutex<()>,
 }
+
+/// How often posting one alert is tried, once per check, before it is given up.
+const DELIVERY_ATTEMPTS: u32 = 5;
 
 /// The longest the scanner sleeps before looking at the clock again.
 const MAX_SLEEP: Duration = Duration::from_secs(30);
@@ -160,6 +166,7 @@ impl Scanner {
                 .unwrap_or(chrono::Duration::days(14)),
             intervals,
             due: Mutex::new(BTreeMap::new()),
+            delivering: Mutex::new(()),
         }
     }
 
@@ -281,7 +288,19 @@ impl Scanner {
         report
     }
 
+    /// Reads one site, then posts the alerts that are waiting for it: those
+    /// just found, and any an earlier check could not deliver.
     async fn visit(&self, site: &SiteSource, watches: &[crate::store::Watch]) -> SourceReport {
+        let mut report = self.search_site(site, watches).await;
+        report.alerts = self.deliver(site.source.kind()).await;
+        report
+    }
+
+    async fn search_site(
+        &self,
+        site: &SiteSource,
+        watches: &[crate::store::Watch],
+    ) -> SourceReport {
         let kind = site.source.kind();
         let mut report = SourceReport::default();
         let searches = plan(watches, &[kind], &self.catalog);
@@ -313,32 +332,54 @@ impl Scanner {
             }
         }
 
-        let mut visit = Visit {
-            settings: BTreeMap::new(),
-            alerts: Vec::new(),
-            report: SourceReport::default(),
-        };
         for search in searches {
-            visit.report.searches += 1;
+            report.searches += 1;
             match self.search(site, &search).await {
                 Err(err) => {
-                    visit.report.error = Some(err);
+                    report.error = Some(err);
                     tracing::error!(site = %kind, search = %search.label, "search failed");
-                    return visit.report;
+                    return report;
                 }
                 Ok(listings) => {
-                    visit.report.listings_seen += u32::try_from(listings.len()).unwrap_or(u32::MAX);
-                    self.find_new(&search, listings, &mut visit).await;
+                    report.listings_seen += u32::try_from(listings.len()).unwrap_or(u32::MAX);
+                    self.find_new(&search, listings, &mut report).await;
                 }
             }
         }
-        let Visit {
-            alerts, mut report, ..
-        } = visit;
-        for alert in &alerts {
-            if let Err(err) = self.notifier.send(alert).await {
+        report
+    }
+
+    /// Posts the queued alerts for a site's listings and returns how many were
+    /// delivered. An alert Discord did not take stays queued for the next check.
+    async fn deliver(&self, kind: SourceKind) -> u32 {
+        let _turn = self.delivering.lock().await;
+        let queue = match self.store.pending_alerts(kind).await {
+            Ok(queue) => queue,
+            Err(err) => {
+                tracing::error!(error = %err, "could not read the queued alerts");
+                return 0;
+            }
+        };
+        let mut settings: BTreeMap<u64, GuildSettings> = BTreeMap::new();
+        let mut delivered = 0;
+        for pending in queue {
+            let alert = match self.alert_for(&pending, &mut settings).await {
+                Ok(Some(alert)) => alert,
+                // The watch is gone or paused, or its server has no channel.
+                Ok(None) => {
+                    self.drop_alert(pending.id).await;
+                    continue;
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "could not prepare an alert; it stays queued");
+                    continue;
+                }
+            };
+            if let Err(err) = self.notifier.send(&alert).await {
                 match err {
                     SendError::ChannelUnavailable => {
+                        self.drop_alert(pending.id).await;
+                        settings.remove(&alert.guild_id);
                         // Stop trying until the server picks an alert channel again.
                         let _ = self
                             .store
@@ -353,14 +394,51 @@ impl Scanner {
                         );
                     }
                     SendError::Other(ref message) => {
-                        tracing::warn!(site = %kind, watch = alert.watch_id, error = %message, "alert was not delivered");
+                        let last_try = pending.attempts + 1 >= DELIVERY_ATTEMPTS;
+                        tracing::warn!(site = %kind, watch = alert.watch_id, error = %message, given_up = last_try, "alert was not delivered");
+                        if last_try {
+                            self.drop_alert(pending.id).await;
+                        } else if let Err(err) = self.store.pending_alert_failed(pending.id).await {
+                            tracing::warn!(error = %err, "could not update a queued alert");
+                        }
                     }
                 }
                 continue;
             }
-            report.alerts += 1;
+            self.drop_alert(pending.id).await;
+            delivered += 1;
         }
-        report
+        delivered
+    }
+
+    /// Builds the message for a queued alert with the watch and the server's
+    /// settings as they are now. `None` when it should not be posted any more.
+    async fn alert_for(
+        &self,
+        pending: &PendingAlert,
+        settings: &mut BTreeMap<u64, GuildSettings>,
+    ) -> Result<Option<Alert>, StoreError> {
+        let Some(watch) = self
+            .store
+            .watch(pending.watch_id)
+            .await?
+            .filter(|watch| watch.enabled)
+        else {
+            return Ok(None);
+        };
+        let settings = match settings.entry(watch.guild_id) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(self.store.guild_settings(watch.guild_id).await?)
+            }
+        };
+        Ok(build(&watch, settings, &pending.listing))
+    }
+
+    async fn drop_alert(&self, id: i64) {
+        if let Err(err) = self.store.drop_pending_alert(id).await {
+            tracing::error!(error = %err, "could not take an alert off the queue; it may be posted again");
+        }
     }
 
     /// Reads every result page of one search and returns its listings.
@@ -389,14 +467,42 @@ impl Scanner {
         Ok(listings)
     }
 
-    /// Remembers the listings, finds the new ones, and builds an alert for
+    /// Remembers the listings, finds the new ones, and queues an alert for
     /// every watch a new listing fits.
-    async fn find_new(&self, search: &Search, listings: Vec<Listing>, visit: &mut Visit) {
+    async fn find_new(&self, search: &Search, listings: Vec<Listing>, report: &mut SourceReport) {
         let now = Utc::now();
         let key = search.key();
         let already_ran = self.store.is_search_seeded(&key).await.unwrap_or(true);
         let ids: Vec<String> = listings.iter().map(|listing| listing.id.clone()).collect();
-        let fresh = match self.store.remember_listings(search.source, &ids, now).await {
+        let silent = !already_ran && !self.announce_existing;
+        let mut matched: Vec<i64> = Vec::new();
+        let alerts = |fresh: &[String]| {
+            if silent {
+                return Vec::new();
+            }
+            let mut alerts = Vec::new();
+            for listing in listings
+                .iter()
+                .filter(|listing| fresh.contains(&listing.id))
+            {
+                for watch in search
+                    .watches
+                    .iter()
+                    .filter(|watch| passes(listing, &watch.filters))
+                {
+                    // The match counts even when the server has no alert channel
+                    // yet; the watch is doing its job, the server is not listening.
+                    matched.push(watch.id);
+                    alerts.push((watch.id, listing.clone()));
+                }
+            }
+            alerts
+        };
+        let fresh = match self
+            .store
+            .remember_and_queue(search.source, &ids, now, alerts)
+            .await
+        {
             Ok(fresh) => fresh,
             Err(err) => {
                 tracing::warn!(error = %err, "could not remember the listings");
@@ -407,7 +513,7 @@ impl Scanner {
             if let Err(err) = self.store.mark_search_seeded(&key, now).await {
                 tracing::warn!(error = %err, "could not record the search");
             }
-            if !self.announce_existing {
+            if silent {
                 tracing::info!(
                     search = %search.label,
                     listings = listings.len(),
@@ -416,55 +522,11 @@ impl Scanner {
                 return;
             }
         }
-        visit.report.new_listings += u32::try_from(fresh.len()).unwrap_or(u32::MAX);
-
-        let mut matched: Vec<i64> = Vec::new();
-        for listing in listings
-            .iter()
-            .filter(|listing| fresh.contains(&listing.id))
-        {
-            for watch in search
-                .watches
-                .iter()
-                .filter(|watch| passes(listing, &watch.filters))
-            {
-                let settings = match visit.settings.entry(watch.guild_id) {
-                    std::collections::btree_map::Entry::Occupied(entry) => {
-                        Some(entry.get().clone())
-                    }
-                    std::collections::btree_map::Entry::Vacant(entry) => {
-                        match self.store.guild_settings(watch.guild_id).await {
-                            Ok(found) => {
-                                entry.insert(found.clone());
-                                Some(found)
-                            }
-                            Err(err) => {
-                                tracing::warn!(error = %err, "could not read the server's settings");
-                                None
-                            }
-                        }
-                    }
-                };
-                // The match counts even when the server has no alert channel
-                // yet; the watch is doing its job, the server is not listening.
-                matched.push(watch.id);
-                if let Some(alert) = settings.and_then(|settings| build(watch, &settings, listing))
-                {
-                    visit.alerts.push(alert);
-                }
-            }
-        }
+        report.new_listings += u32::try_from(fresh.len()).unwrap_or(u32::MAX);
         if let Err(err) = self.store.record_matches(&matched, now).await {
             tracing::warn!(error = %err, "could not record the matches");
         }
     }
-}
-
-/// What one visit to a site collects along the way.
-struct Visit {
-    settings: BTreeMap<u64, GuildSettings>,
-    alerts: Vec<Alert>,
-    report: SourceReport,
 }
 
 /// Paces messages so a burst of alerts does not hit Discord's rate limit:
@@ -955,6 +1017,70 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    /// A notifier Discord does not answer until it is told to.
+    #[derive(Default)]
+    struct Flaky {
+        up: std::sync::atomic::AtomicBool,
+        sent: StdMutex<Vec<String>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Notifier for Flaky {
+        async fn send(&self, alert: &Alert) -> Result<(), SendError> {
+            if !self.up.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(SendError::Other("Discord is down".into()));
+            }
+            self.sent.lock().unwrap().push(alert.listing.id.clone());
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn an_alert_that_could_not_be_sent_is_sent_at_the_next_check() {
+        let flaky = Arc::new(Flaky::default());
+        let (h, _) = seeded(false, flaky.clone()).await;
+        serve(
+            &h,
+            "/usedcars/TOYOTA/SUPRA/",
+            &urls_as_str(&listing_urls(&["1", "2"])),
+        )
+        .await;
+        let report = h.scanner.scan().await;
+        assert_eq!(report[&SourceKind::GooNet].new_listings, 1);
+        assert_eq!(report[&SourceKind::GooNet].alerts, 0);
+
+        flaky.up.store(true, std::sync::atomic::Ordering::SeqCst);
+        let report = h.scanner.scan().await;
+        assert_eq!(report[&SourceKind::GooNet].new_listings, 0);
+        assert_eq!(report[&SourceKind::GooNet].alerts, 1);
+        h.scanner.scan().await;
+        assert_eq!(*flaky.sent.lock().unwrap(), ["2"], "it is sent only once");
+    }
+
+    #[tokio::test]
+    async fn an_alert_that_never_goes_through_is_given_up() {
+        let (h, _) = seeded(false, Arc::new(Flaky::default())).await;
+        serve(
+            &h,
+            "/usedcars/TOYOTA/SUPRA/",
+            &urls_as_str(&listing_urls(&["1", "2"])),
+        )
+        .await;
+        for _ in 1..DELIVERY_ATTEMPTS {
+            h.scanner.scan().await;
+        }
+        let queued = |store: Store| async move {
+            store
+                .pending_alerts(SourceKind::GooNet)
+                .await
+                .unwrap()
+                .len()
+        };
+        assert_eq!(queued(h.store.clone()).await, 1);
+        h.scanner.scan().await;
+        assert_eq!(queued(h.store.clone()).await, 0);
     }
 
     #[tokio::test]

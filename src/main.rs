@@ -22,7 +22,7 @@ use jdm_auction_radar::catalog::Catalog;
 use jdm_auction_radar::config::{Config, ConfigError};
 use jdm_auction_radar::domain::{Listing, SourceKind};
 use jdm_auction_radar::scanner::{Notifier, Scanner, SendError};
-use jdm_auction_radar::sources::{Fetcher, RobotsVerdict, Target};
+use jdm_auction_radar::sources::{Fetcher, RobotsVerdict, Source, Target};
 use jdm_auction_radar::store::Store;
 
 #[derive(Parser)]
@@ -408,10 +408,16 @@ async fn doctor(config_path: &Path, online: bool) -> anyhow::Result<()> {
             continue;
         };
         // robots.txt rules are per page, so check a real listing page.
-        let sample = catalog
-            .makes()
-            .iter()
-            .flat_map(|make| make.models.iter().map(move |model| (make, model)))
+        // A popular model comes first, because its page is never empty.
+        let popular = catalog.model("toyota", "supra");
+        let sample = popular
+            .into_iter()
+            .chain(
+                catalog
+                    .makes()
+                    .iter()
+                    .flat_map(|make| make.models.iter().map(move |model| (make, model))),
+            )
             .find_map(|(make, model)| {
                 // Keyword-searched sites know models but not makes.
                 let make_id = make.source_id(kind.key()).unwrap_or_default();
@@ -446,10 +452,33 @@ async fn doctor(config_path: &Path, online: bool) -> anyhow::Result<()> {
                 println!("{kind}: skipped, robots.txt forbids the listing pages (`{rule}`)");
                 problems += 1;
             }
-            RobotsVerdict::Allowed => println!("{kind}: robots.txt allows the listing pages"),
+            RobotsVerdict::Allowed => {
+                // Being allowed says nothing about getting an answer, so read
+                // one page the way a check does.
+                match read_page(source.as_ref(), &fetcher, &sample).await {
+                    Ok(listings) => println!("{kind}: works, read {listings} listings"),
+                    Err(err) => {
+                        println!("{kind}: problem: {err}");
+                        problems += 1;
+                    }
+                }
+            }
         }
     }
     finish(problems)
+}
+
+/// Reads one result page and returns how many listings are on it.
+async fn read_page(
+    source: &dyn Source,
+    fetcher: &Fetcher,
+    url: &url::Url,
+) -> anyhow::Result<usize> {
+    let page = fetcher.get(url).await?;
+    if !page.is_ok() {
+        bail!("{} answered HTTP {}", url.path(), page.status);
+    }
+    Ok(source.parse_page(&page.url, &page.text)?.listings.len())
 }
 
 fn finish(problems: u32) -> anyhow::Result<()> {

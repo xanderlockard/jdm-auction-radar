@@ -69,7 +69,7 @@ The log never contains the bot token.
 
 ## Checking that it works
 
-- `jdm-auction-radar doctor --online` checks the token against Discord and each site once.
+- `jdm-auction-radar doctor --online` checks the token against Discord and reads one page from each site.
 - `/status` in Discord shows how the last checks went.
 - `jdm-auction-radar probe --make Toyota --model Supra` shows what the bot reads from each site right now.
 

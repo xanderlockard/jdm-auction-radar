@@ -245,14 +245,22 @@ async fn scan(config_path: &Path) -> anyhow::Result<()> {
     if report.is_empty() {
         println!("Nothing was checked: no site is enabled, or there is no watch yet.");
     }
+    let checked = report.len();
+    let mut failed = 0usize;
     for (source, result) in report {
         match &result.error {
-            Some(error) => println!("{source}: FAILED: {error}"),
+            Some(error) => {
+                failed += 1;
+                println!("{source}: FAILED: {error}");
+            }
             None => println!(
                 "{source}: {} searches, {} listings seen, {} new, {} alerts",
                 result.searches, result.listings_seen, result.new_listings, result.alerts
             ),
         }
+    }
+    if failed > 0 {
+        bail!("{failed} of {checked} sites could not be checked");
     }
     Ok(())
 }
@@ -330,7 +338,7 @@ async fn doctor(config_path: &Path, online: bool) -> anyhow::Result<()> {
         Ok(config) => config,
         Err(err) => {
             println!("  problem: {err}");
-            return Ok(());
+            return finish(problems + 1);
         }
     };
     let enabled: Vec<SourceKind> = SourceKind::ALL
@@ -453,11 +461,10 @@ async fn doctor(config_path: &Path, online: bool) -> anyhow::Result<()> {
 }
 
 fn finish(problems: u32) -> anyhow::Result<()> {
-    if problems == 0 {
-        println!("Everything looks ready.");
-    } else {
-        println!("{problems} problem(s) found.");
+    if problems > 0 {
+        bail!("{problems} problem(s) found");
     }
+    println!("Everything looks ready.");
     Ok(())
 }
 

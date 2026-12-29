@@ -44,5 +44,9 @@ jobs:
       - name: Build the release program
         run: cargo build --release
 
-      - name: Check the program starts without a configuration
-        run: cargo run --release -- doctor --config does-not-exist.toml
+      - name: Check the program starts and accepts the configuration it writes
+        env:
+          JDM_RADAR_DISCORD_TOKEN: not-a-real-token
+        run: |
+          cargo run --release -- init --config ci.toml
+          cargo run --release -- watch list --config ci.toml

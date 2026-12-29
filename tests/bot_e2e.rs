@@ -102,9 +102,16 @@ async fn the_bot_comes_online_and_registers_its_commands() {
     let (fake, _store) = online_bot().await;
     let registration = fake
         .request(|request| {
-            request.method.as_str() == "PUT" && request.url.path().contains("/commands")
+            request.method.as_str() == "PUT" && request.url.path().contains("/guilds/")
         })
         .await;
+    // A command registered globally as well would be offered twice.
+    let global = fake
+        .request(|request| {
+            request.method.as_str() == "PUT" && !request.url.path().contains("/guilds/")
+        })
+        .await;
+    assert_eq!(body(&global), json!([]), "no global commands are left");
     let registered = body(&registration);
     let names: Vec<&str> = registered
         .as_array()
@@ -800,8 +807,8 @@ async fn many_watches_change_at_once() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_bot_stops_with_the_reason_when_discord_rejects_its_commands() {
-    // Discord refuses a command set that contains one invalid name. The bot
-    // must then stop and say why, not stay online with no working commands.
+    // When Discord refuses what the bot does at startup, the bot must stop and
+    // say why, not stay online without working.
     let fake = FakeDiscord::start_with(CommandRegistration::Rejected).await;
     let dir = tempfile::tempdir().expect("a folder for the database");
     let store = Store::open(&dir.path().join("radar.db"))

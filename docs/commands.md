@@ -59,7 +59,7 @@ Removes the channel, the role or the message. The bot stops posting alerts until
 
 ### `/config sync`
 
-Registers the bot's commands in the current server again. Use it if a command is missing after the bot was updated. It takes effect at once; commands registered everywhere can take up to an hour to appear.
+Registers the bot's commands in the current server again. Use it if a command is missing after the bot was updated. It takes effect at once.
 
 ## Watching cars
 

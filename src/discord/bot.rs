@@ -59,9 +59,9 @@ pub async fn run(http: Http, store: Store, catalog: Catalog, config: Config) -> 
             event_handler: |ctx, event| Box::pin(on_event(ctx, event)),
             ..Default::default()
         })
-        .setup(move |ctx, ready, framework| {
+        .setup(move |ctx, ready, _framework| {
             Box::pin(async move {
-                let app = match start_up(ctx, ready, framework, store, catalog, config).await {
+                let app = match start_up(ctx, ready, store, catalog, config).await {
                     Ok(app) => app,
                     Err(error) => {
                         let _ = startup_failed.send(describe(error.as_ref()));
@@ -132,24 +132,24 @@ impl Servers {
 }
 
 /// Everything that happens once Discord has accepted the connection:
-/// register the slash commands, then build what the commands work with.
+/// clear out global slash commands, then build what the commands work with.
 async fn start_up(
     ctx: &serenity::Context,
     ready: &serenity::Ready,
-    framework: &poise::Framework<Arc<App>, BoxError>,
     store: Store,
     catalog: Catalog,
     config: Config,
 ) -> Result<Arc<App>, BoxError> {
     // Slash commands belong to an application; its ID arrives with READY.
     ctx.http.set_application_id(ready.application.id);
-    poise::builtins::register_globally(ctx, &framework.options().commands).await?;
     // Discord then names each server the bot is in, and the bot registers its
-    // commands in that server at once; see `on_server`. The global registration
-    // above covers servers where that fails, but can take up to an hour to show up.
+    // commands in that server at once; see `on_server`. A command that is also
+    // registered globally is offered twice there, so take away the global ones
+    // an earlier version of the bot registered.
+    serenity::Command::set_global_commands(ctx, Vec::new()).await?;
     tracing::info!(
         bot = %ready.user.name,
-        "online; slash commands are registered"
+        "online; slash commands are registered in each server"
     );
     let notifier = Arc::new(super::DiscordNotifier::new(ctx.http.clone(), MESSAGE_GAP));
     let scanner = Arc::new(Scanner::new(
@@ -304,11 +304,12 @@ async fn on_server(ctx: FrameworkContext<'_>, guild: &serenity::Guild) -> Result
         .set_commands(ctx.serenity_context.http.clone(), commands)
         .await
     {
-        tracing::warn!(
+        tracing::error!(
             server = %guild.name,
             error = %err,
-            "could not register the commands in this server right away; the global registration still covers it"
+            "could not register the commands in this server; restart the bot to try again"
         );
+        return Ok(());
     }
     tracing::info!(
         server = %guild.name,

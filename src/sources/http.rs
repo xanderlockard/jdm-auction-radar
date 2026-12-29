@@ -43,7 +43,7 @@ pub enum FetchError {
     Client(String),
     #[error("network error while fetching {url}: {message}")]
     Transport { url: String, message: String },
-    #[error("{url} answered HTTP {status} each of {attempts} attempts")]
+    #[error("{url} answered HTTP {status}, tried {attempts} time(s)")]
     Status {
         url: String,
         status: u16,
@@ -131,7 +131,7 @@ impl Fetcher {
         *last = Some(Instant::now());
     }
     fn backoff(attempt: u8, retry_after: Option<Duration>) -> Duration {
-        if let Some(delay) = retry_after.filter(|delay| *delay <= MAX_RETRY_AFTER) {
+        if let Some(delay) = retry_after {
             return delay;
         }
         let base = Duration::from_secs(2 << attempt.saturating_sub(1));
@@ -139,14 +139,18 @@ impl Fetcher {
     }
 
     fn retry_after(headers: &reqwest::header::HeaderMap) -> Option<Duration> {
-        headers
+        let value = headers
             .get(reqwest::header::RETRY_AFTER)?
             .to_str()
             .ok()?
-            .trim()
-            .parse::<u64>()
-            .ok()
-            .map(Duration::from_secs)
+            .trim();
+        if let Ok(seconds) = value.parse::<u64>() {
+            return Some(Duration::from_secs(seconds));
+        }
+        // The other form is a date: `Wed, 21 Oct 2026 07:28:00 GMT`.
+        let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+        let wait = date.signed_duration_since(chrono::Utc::now());
+        Some(wait.to_std().unwrap_or(Duration::ZERO))
     }
 
     fn retriable(status: u16) -> bool {
@@ -185,7 +189,10 @@ impl Fetcher {
                 Ok(response) => {
                     let status = response.status().as_u16();
                     let retry_after = Self::retry_after(response.headers());
-                    if Self::retriable(status) && attempts < ATTEMPTS {
+                    // A site that asks for a long pause gets it: give up now,
+                    // and the next check tries again.
+                    let too_long = retry_after.is_some_and(|delay| delay > MAX_RETRY_AFTER);
+                    if Self::retriable(status) && attempts < ATTEMPTS && !too_long {
                         tracing::warn!(url = %url, status, "server is busy, retrying");
                         tokio::time::sleep(Self::backoff(attempts, retry_after)).await;
                         continue;
@@ -347,6 +354,38 @@ mod tests {
         let url = url(&server, "/flaky");
         let page = fetcher.get(&url).await.expect("recovers");
         assert_eq!(page.text, "ok");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_site_that_asks_for_a_long_pause_is_not_asked_again() {
+        let server = MockServer::start().await;
+        let later = (chrono::Utc::now() + chrono::Duration::hours(2)).to_rfc2822();
+        for (page, pause) in [("/seconds", "3600"), ("/date", later.as_str())] {
+            Mock::given(method("GET"))
+                .and(path(page))
+                .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", pause))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let fetcher = Fetcher::with_client(
+                reqwest::Client::new(),
+                "radar-test/1",
+                Duration::from_secs(0),
+            );
+            let err = fetcher.get(&url(&server, page)).await.expect_err("busy");
+            assert!(
+                matches!(
+                    err,
+                    FetchError::Status {
+                        status: 429,
+                        attempts: 1,
+                        ..
+                    }
+                ),
+                "{err:?}"
+            );
+        }
+        server.verify().await;
     }
 
     #[tokio::test(start_paused = true)]

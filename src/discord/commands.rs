@@ -23,6 +23,10 @@ const EMBED_BUDGET: usize = 5_000;
 /// The most embeds Discord shows in one message.
 const EMBEDS_PER_MESSAGE: usize = 10;
 
+/// How long `/scan` waits for the check before it answers without the result.
+/// Discord accepts an answer for 15 minutes after the command.
+const SCAN_ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 pub fn commands() -> Vec<poise::Command<std::sync::Arc<App>, BoxError>> {
     vec![
         help(),
@@ -1151,7 +1155,17 @@ pub async fn scan_now(ctx: Context<'_>) -> Result<(), BoxError> {
         );
     }
     ctx.defer_or_broadcast().await?;
-    let report = data.scanner.scan().await;
+    // The check runs on its own, so it goes on after a late answer.
+    let scanner = data.scanner.clone();
+    let mut check = tokio::spawn(async move { scanner.scan().await });
+    let Ok(report) = tokio::time::timeout(SCAN_ANSWER_WAIT, &mut check).await else {
+        ctx.say(
+            "The check is still running, because there is a lot to look up. Alerts are posted as usual, and `/status` shows how each site went.",
+        )
+        .await?;
+        return Ok(());
+    };
+    let report = report?;
     let mut text = String::from("**Check finished**\n");
     for (source, result) in report {
         let _ = writeln!(

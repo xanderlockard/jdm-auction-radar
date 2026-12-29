@@ -147,7 +147,7 @@ Shows each switched-on site, whether its last check worked, how many listings it
 
 ### `/scan`
 
-Needs the **Manage Server** permission. Checks every site now instead of waiting for the next scheduled check, then reports what each check found.
+Needs the **Manage Server** permission. Checks every site now instead of waiting for the next scheduled check, then reports what each check found. When that takes longer than ten minutes, the bot says so and the check goes on without a report.
 
 ### `/help`
 

@@ -53,8 +53,8 @@ pub enum FetchError {
 
 struct RobotsCache {
     fetched_at: Instant,
-    /// `None` means the site has no robots.txt file (or it could not be read),
-    /// which leaves everything allowed.
+    /// `None` means the site has no robots.txt file, which leaves everything
+    /// allowed.
     robots: Option<Robots>,
 }
 
@@ -213,39 +213,42 @@ impl Fetcher {
     }
 
     /// Reads the site's robots.txt (at most once a day) and decides whether
-    /// the URL may be fetched. A site without a readable robots.txt allows
-    /// everything.
+    /// the URL may be fetched. A site without a robots.txt allows everything.
+    /// When the site does not answer, the last copy that was read still counts.
     ///
     /// # Errors
     ///
-    /// Returns an error when robots.txt cannot be fetched at all.
+    /// Returns an error when the site does not answer and no copy was read
+    /// before. Nobody knows then what the site allows, and nothing is
+    /// remembered, so the next call asks again.
     pub async fn robots_verdict(&self, url: &Url) -> Result<RobotsVerdict, FetchError> {
         let host = host_key(url);
         let cached = {
             let cache = self.robots.lock().await;
-            cache
-                .get(&host)
-                .filter(|entry| entry.fetched_at.elapsed() < ROBOTS_TTL)
-                .cloned()
+            cache.get(&host).cloned()
         };
         let entry = match cached {
-            Some(entry) => entry,
-            None => {
+            Some(entry) if entry.fetched_at.elapsed() < ROBOTS_TTL => entry,
+            outdated => {
                 let robots_url = robots_url(url);
-                let robots = match self.get(&robots_url).await {
-                    Ok(page) if page.is_ok() => Some(Robots::parse(&page.text, &self.user_agent)),
-                    Ok(_) => None,
-                    Err(err) => {
-                        tracing::warn!(url = %robots_url, error = %err, "could not read robots.txt; treating as empty");
-                        None
+                match (self.get(&robots_url).await, outdated) {
+                    (Ok(page), _) => {
+                        let robots = page
+                            .is_ok()
+                            .then(|| Robots::parse(&page.text, &self.user_agent));
+                        let entry = Arc::new(RobotsCache {
+                            fetched_at: Instant::now(),
+                            robots,
+                        });
+                        self.robots.lock().await.insert(host.clone(), entry.clone());
+                        entry
                     }
-                };
-                let entry = Arc::new(RobotsCache {
-                    fetched_at: Instant::now(),
-                    robots,
-                });
-                self.robots.lock().await.insert(host.clone(), entry.clone());
-                entry
+                    (Err(err), Some(outdated)) => {
+                        tracing::warn!(url = %robots_url, error = %err, "could not read robots.txt; going by the last copy");
+                        outdated
+                    }
+                    (Err(err), None) => return Err(err),
+                }
             }
         };
         Ok(entry
@@ -417,6 +420,36 @@ mod tests {
             fetcher.robots_verdict(&url).await.expect("verdict"),
             RobotsVerdict::Allowed
         );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_robots_txt_that_cannot_be_read_is_not_permission() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/robots.txt"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(u64::from(ATTEMPTS))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/robots.txt"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_string("User-agent: *\nDisallow: /\n"),
+            )
+            .mount(&server)
+            .await;
+        let fetcher = Fetcher::with_client(
+            reqwest::Client::new(),
+            "radar-test/1",
+            Duration::from_secs(0),
+        );
+        let url = url(&server, "/anything");
+        assert!(fetcher.robots_verdict(&url).await.is_err());
+        // The failure is not remembered, so the site's real answer counts.
+        assert!(matches!(
+            fetcher.robots_verdict(&url).await,
+            Ok(RobotsVerdict::Disallowed { .. })
+        ));
     }
 
     #[tokio::test]

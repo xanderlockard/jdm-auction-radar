@@ -213,11 +213,12 @@ async fn read_models(
     source: &dyn Source,
     url: &Url,
 ) -> Result<Vec<SiteModel>, String> {
-    if matches!(
-        fetcher.robots_verdict(url).await.ok(),
-        Some(RobotsVerdict::Disallowed { .. })
-    ) {
-        return Err(format!("robots.txt forbids fetching {}", url.path()));
+    match fetcher.robots_verdict(url).await {
+        Ok(RobotsVerdict::Allowed) => {}
+        Ok(RobotsVerdict::Disallowed { .. }) => {
+            return Err(format!("robots.txt forbids fetching {}", url.path()));
+        }
+        Err(err) => return Err(format!("could not read robots.txt: {err}")),
     }
     let page = fetcher.get(url).await.map_err(|err| err.to_string())?;
     if !page.is_ok() {

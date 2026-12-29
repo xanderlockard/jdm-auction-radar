@@ -448,7 +448,8 @@ impl Scanner {
                 // The match counts even when the server has no alert channel
                 // yet; the watch is doing its job, the server is not listening.
                 matched.push(watch.id);
-                if let Some(alert) = settings.and_then(|settings| build(watch, &settings, listing))
+                if let Some(alert) =
+                    settings.and_then(|settings| build(&search.named(watch), &settings, listing))
                 {
                     visit.alerts.push(alert);
                 }

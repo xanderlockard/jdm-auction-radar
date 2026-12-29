@@ -20,10 +20,26 @@ pub struct Search {
     pub target: Target,
     /// `Toyota Supra`, for logs and status messages.
     pub label: String,
+    /// The model's catalogue identifier and name.
+    pub model_id: String,
+    pub model_name: String,
     pub watches: Vec<Watch>,
 }
 
 impl Search {
+    /// A watch as it should appear in an alert from this search. A watch on
+    /// every model takes the name of the model that was found, so the alert
+    /// says `Toyota Supra` and not `Toyota all models`.
+    #[must_use]
+    pub fn named(&self, watch: &Watch) -> Watch {
+        let mut watch = watch.clone();
+        if watch.model_id == ANY_MODEL {
+            watch.model_id.clone_from(&self.model_id);
+            watch.model_name.clone_from(&self.model_name);
+        }
+        watch
+    }
+
     /// Identifies this search in the database, so the scanner can tell its
     /// first run from later ones.
     #[must_use]
@@ -86,6 +102,8 @@ pub fn plan(watches: &[Watch], sources: &[SourceKind], catalog: &Catalog) -> Vec
                             model: model_id.to_string(),
                         },
                         label: format!("{} {}", make.name, model.name),
+                        model_id: model.id.clone(),
+                        model_name: model.name.clone(),
                         watches: Vec::new(),
                     })
                     .watches
@@ -236,6 +254,13 @@ source_ids = { goo_net = "TRD_86" }
             .collect();
         labels.sort();
         assert_eq!(labels, ["Toyota Supra", "Toyota TRD 86"]);
+        let mut every = watch(5, "toyota", ANY_MODEL, true);
+        every.model_name = "all models".into();
+        for search in &searches {
+            assert_eq!(search.named(&every).label(), search.label);
+        }
+        let own = watch(6, "toyota", "supra", true);
+        assert_eq!(searches[1].named(&own), own, "a named model stays as it is");
         assert!(
             searches
                 .iter()

@@ -32,7 +32,7 @@ The message can contain placeholders, which the bot fills in for each car:
 | Placeholder | Fills in | Example |
 | --- | --- | --- |
 | `{make}` | Make | Toyota |
-| `{model}` | Model | Supra |
+| `{model}` | Model; for a watch on all models, the one that was found | Supra |
 | `{year}` | Model year | 1998 |
 | `{price}` | Price with currency | ¥3,980,000 |
 | `{mileage}` | Mileage | 64,000 km |

@@ -248,3 +248,189 @@ name = "Delica Van"
 goo_net = "DELICA_VAN"
 car_sensor = "S051"
 car_from_japan = "delica-van"
+# CARSENSOR misspells these models in its addresses, so they do not join the
+# other sites' entries by themselves.
+
+[[fix]]
+make = "porsche"
+name = "911"
+goo_net = "911"
+car_sensor = "S001"
+car_from_japan = "911"
+
+[[fix]]
+make = "porsche"
+name = "718 Boxster"
+goo_net = "718_BOXSTER"
+car_sensor = "S019"
+car_from_japan = "718-boxster"
+
+[[fix]]
+make = "porsche"
+name = "Boxster"
+goo_net = "BOXSTER"
+car_sensor = "S007"
+car_from_japan = "boxster"
+
+[[fix]]
+make = "porsche"
+name = "Cayenne"
+goo_net = "CAYENNE"
+car_sensor = "S008"
+car_from_japan = "cayenne"
+
+[[fix]]
+make = "porsche"
+name = "Cayenne Coupe"
+goo_net = "CAYENNE_COUPE"
+car_sensor = "S023"
+
+[[fix]]
+make = "mini"
+name = "Mini"
+goo_net = "MINI"
+car_sensor = "S001"
+
+[[fix]]
+make = "nissan"
+name = "Tiida"
+goo_net = "TIIDA"
+car_sensor = "S010"
+car_from_japan = "tiida"
+
+[[fix]]
+make = "nissan"
+name = "Tiida Latio"
+goo_net = "TIIDA_LATIO"
+car_sensor = "S009"
+car_from_japan = "tiida-latio"
+
+[[fix]]
+make = "nissan"
+name = "S-Cargo"
+goo_net = "S-CARGO"
+car_sensor = "S037"
+car_from_japan = "scargo"
+
+[[fix]]
+make = "suzuki"
+name = "Solio"
+goo_net = "SOLIO"
+car_sensor = "S014"
+car_from_japan = "solio"
+
+[[fix]]
+make = "mitsubishi"
+name = "Airtrek"
+goo_net = "AIRTREK"
+car_sensor = "S026"
+car_from_japan = "airtrek"
+
+[[fix]]
+make = "mitsubishi"
+name = "Challenger"
+goo_net = "CHALLENGER"
+car_sensor = "S044"
+car_from_japan = "challenger"
+
+[[fix]]
+make = "mitsubishi"
+name = "Triton"
+goo_net = "TRITON"
+car_sensor = "S088"
+car_from_japan = "triton"
+
+[[fix]]
+make = "mazda"
+name = "Capella"
+goo_net = "CAPELLA"
+car_sensor = "S029"
+
+[[fix]]
+make = "mazda"
+name = "Capella C2"
+goo_net = "CAPELLA_C2"
+car_sensor = "S031"
+
+[[fix]]
+make = "mazda"
+name = "Capella Cargo"
+goo_net = "CAPELLA_CARGO"
+car_sensor = "S032"
+
+[[fix]]
+make = "mazda"
+name = "Capella Wagon"
+goo_net = "CAPELLA_WAGON"
+car_sensor = "S033"
+
+[[fix]]
+make = "daihatsu"
+name = "Midget"
+goo_net = "MIDGET"
+car_sensor = "S067"
+car_from_japan = "midget"
+
+[[fix]]
+make = "daihatsu"
+name = "Midget II"
+goo_net = "MIDGETII"
+car_sensor = "S037"
+car_from_japan = "midget-ii"
+
+[[fix]]
+make = "toyota"
+name = "Rush"
+goo_net = "RUSH"
+car_sensor = "S146"
+car_from_japan = "rush"
+
+[[fix]]
+make = "toyota"
+name = "Voltz"
+goo_net = "VOLTZ"
+car_sensor = "S022"
+car_from_japan = "voltz"
+
+[[fix]]
+make = "toyota"
+name = "Allex"
+goo_net = "ALLEX"
+car_sensor = "S011"
+car_from_japan = "allex"
+
+[[fix]]
+make = "volkswagen"
+name = "Vento"
+goo_net = "VENTO"
+car_sensor = "S002"
+car_from_japan = "vento"
+
+[[fix]]
+make = "porsche"
+name = "911 Cabriolet"
+car_sensor = "S002"
+
+# CARSENSOR's addresses give these two the numbers of older body types.
+[[fix]]
+make = "audi"
+name = "90"
+goo_net = "90"
+car_sensor = "S012"
+
+[[fix]]
+make = "audi"
+name = "S6"
+goo_net = "S6"
+car_sensor = "S018"
+car_from_japan = "s6"
+
+# Toyota sells only the GR Sport version of the Daihatsu Copen. The plain name
+# finds every Copen.
+[[fix]]
+make = "toyota"
+name = "Copen"
+goo_net = "COPEN"
+car_sensor = "S246"
+car_from_japan = "copen"
+yahoo_auctions = "コペン GR"

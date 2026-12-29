@@ -306,7 +306,7 @@ pub fn join_key(slug: &str, make_id: &str) -> String {
 /// Whether a site's entry stands for "everything else" rather than a model.
 #[must_use]
 pub fn is_other(model: &SiteModel) -> bool {
-    let is_other_word = |word: &str| word == "other" || word == "others";
+    let is_other_word = |word: &str| matches!(word, "other" | "others" | "その他");
     model
         .id
         .to_lowercase()
@@ -325,6 +325,9 @@ pub fn is_other(model: &SiteModel) -> bool {
 pub struct Entry {
     pub id: String,
     pub name: String,
+    /// Identifiers the joined entries would have had on their own. A watch
+    /// made before they were joined still refers to one of them.
+    pub aliases: Vec<String>,
     pub source_ids: BTreeMap<String, String>,
 }
 
@@ -340,6 +343,15 @@ pub struct Generated {
     /// Models that received a suffix because another model already used
     /// their identifier.
     pub renamed: Vec<String>,
+}
+
+/// The catalogue identifier of a model that only one site lists.
+fn own_id(source_key: &str, model: &SiteModel) -> String {
+    let id = match SourceKind::from_key(source_key) {
+        Some(SourceKind::CarSensor) => model.alt_name.as_ref().unwrap_or(&model.id),
+        _ => &model.id,
+    };
+    normalize_id(id)
 }
 
 /// Joins the downloaded model lists into the catalogue.
@@ -469,9 +481,20 @@ pub fn generate(downloaded: &Downloaded, makes: &[MakeSpec], fixes: &[Fix]) -> G
                 _ => continue,
             };
             let name = fix.and_then(|fix| fix.name.clone()).unwrap_or(name);
+            let id = normalize_id(&id);
+            let mut aliases: Vec<String> = Vec::new();
+            if fix.is_some() {
+                for (key, model) in &members {
+                    let alias = own_id(key, model);
+                    if alias != id && !aliases.contains(&alias) {
+                        aliases.push(alias);
+                    }
+                }
+            }
             models.push(Entry {
-                id: normalize_id(&id),
+                id,
                 name,
+                aliases,
                 source_ids,
             });
 
@@ -501,6 +524,10 @@ pub fn generate(downloaded: &Downloaded, makes: &[MakeSpec], fixes: &[Fix]) -> G
                     .push(format!("{} `{}` became `{}`", make.name, base, candidate));
             }
             model.id = candidate;
+        }
+        // An identifier in use means that model, not the one it was joined to.
+        for model in &mut models {
+            model.aliases.retain(|alias| !seen.contains(alias));
         }
         out.makes.push((make.clone(), models));
     }
@@ -576,6 +603,10 @@ pub fn to_toml(generated: &Generated) -> String {
             let _ = writeln!(out, "[[make.model]]");
             let _ = writeln!(out, "id = {}", quote(&model.id));
             let _ = writeln!(out, "name = {}", quote(&model.name));
+            if !model.aliases.is_empty() {
+                let aliases: Vec<String> = model.aliases.iter().map(|alias| quote(alias)).collect();
+                let _ = writeln!(out, "aliases = [{}]", aliases.join(", "));
+            }
             let ids: Vec<String> = model
                 .source_ids
                 .iter()
@@ -708,6 +739,7 @@ mod tests {
         };
         assert!(is_other(&other("TOYOTA_OTHER", "OTHER")));
         assert!(is_other(&other("toyota-others", "Others")));
+        assert!(is_other(&other("その他", "その他")));
         assert!(!is_other(&other("LAND_CRUISER_70", "LAND CRUISER 70")));
         assert!(!is_other(&other("Another", "SOME")));
     }
@@ -797,6 +829,11 @@ mod tests {
             .expect("joined");
         assert_eq!(wagon.source_ids["goo_net"], "SKYLINE_STATION_WAGON");
         assert_eq!(wagon.source_ids["car_sensor"], "S117");
+        assert_eq!(
+            wagon.aliases,
+            ["skyline_wagon"],
+            "the identifier it had on its own still works"
+        );
         assert_eq!(
             models
                 .iter()

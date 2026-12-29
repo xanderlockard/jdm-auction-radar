@@ -604,6 +604,15 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
     for text in &generated.unmatched_fixes {
         println!("  override matched nothing: {text}");
     }
+    if !generated.single_site.is_empty() {
+        println!(
+            "{} models are on one site only. If two of them are one car, join them in catalog/overrides.toml:",
+            generated.single_site.len()
+        );
+        for text in &generated.single_site {
+            println!("  {text}");
+        }
+    }
     for text in &generated.renamed {
         println!("  identifier taken twice: {text}");
     }

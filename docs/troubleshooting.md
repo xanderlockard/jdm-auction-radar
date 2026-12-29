@@ -77,7 +77,7 @@ The bot stops reading a site whose pages it no longer recognises, and does not g
 A command failed in a way the bot did not expect. The reason is in the bot's log, marked `ERROR`. If the log window was closed, start the bot from a terminal to see the log:
 
 ```powershell
-$env:RUST_LOG = "jdm_auction_radar=debug"
+$env:RUST_LOG = "info,jdm_auction_radar=trace"
 cargo run --release
 ```
 

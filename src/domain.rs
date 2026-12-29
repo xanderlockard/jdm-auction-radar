@@ -323,7 +323,8 @@ pub fn parse_year(text: &str) -> Option<i16> {
     None
 }
 
-/// Reads calendar dates such as `2026/12/27`, `2026-12-27` or `2026年12月27日`.
+/// Reads calendar dates such as `2026/12/27` or `2026-12-27`, with or without
+/// a clock time after them.
 #[must_use]
 pub fn parse_date(text: &str, tz: FixedOffset) -> Option<DateTime<FixedOffset>> {
     let text = text.trim();

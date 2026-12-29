@@ -42,11 +42,17 @@ If you set the environment variable for good (see [configuration.md](configurati
 
    The folder path is where this project lives on your computer.
 
-2. Put the file in the shell:startup folder: press `Win+R`, type `shell:startup`, press Enter, and copy the file there.
+2. Press `Win+R`, type `shell:startup` and press Enter to open the startup folder. Right-click in it, choose *New → Shortcut*, and enter this as the location, with your own folder path:
+
+   ```text
+   powershell.exe -ExecutionPolicy Bypass -File "C:\path\to\jdm-auction-radar\start-radar.ps1"
+   ```
+
+   Copying the script itself into that folder is not enough: Windows opens `.ps1` files in an editor instead of running them.
 
 The bot now starts whenever you sign in. Its window shows the log. To stop it, close the window.
 
-Keeping the token in a file is less safe than an environment variable. If you do this, keep the file to yourself, or set the environment variable for good instead and leave the first line out of the script.
+Keeping the token in a file is less safe than an environment variable. If you do this, keep the file to yourself (`.gitignore` lists `start-radar.ps1`, so it is not committed by accident), or set the environment variable for good instead and leave the first line out of the script.
 
 ## Where things are kept
 
@@ -61,9 +67,11 @@ Keeping the token in a file is less safe than an environment variable. If you do
 Everything the bot does is written to the window it runs in. Errors are marked `ERROR`. For more detail while looking into a problem:
 
 ```text
-$env:RUST_LOG = "jdm_auction_radar=debug"
+$env:RUST_LOG = "info,jdm_auction_radar=trace"
 cargo run --release
 ```
+
+Naming only `jdm_auction_radar` there would hide messages about the connection to Discord.
 
 The log never contains the bot token.
 

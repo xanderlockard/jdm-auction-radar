@@ -101,16 +101,16 @@ Shows every watch on one screen, grouped by make. Each line gives the watch's nu
 
 Shows one watch: active or paused, its limits, how many matches it has had, when it was created, which sites it is checked on, and where its alerts go.
 
-### `/watch limit <id> [max price] [earliest year] [latest year] [max mileage]`
+### `/watch limit <id> [max_price] [min_year] [max_year] [max_mileage]`
 
 Sets which cars a watch alerts for:
 
 | Option | Meaning |
 | --- | --- |
-| `max price` | Highest price in yen, for example `3000000`. |
-| `earliest year` | Oldest model year, for example `1993`. |
-| `latest year` | Newest model year, for example `2002`. |
-| `max mileage` | Highest mileage in kilometres, for example `100000`. |
+| `max_price` | Highest price in yen, for example `3000000`. |
+| `min_year` | Oldest model year, for example `1993`. |
+| `max_year` | Newest model year, for example `2002`. |
+| `max_mileage` | Highest mileage in kilometres, for example `100000`. |
 
 Every limit you leave out is removed from the watch, so running the command with no limits clears all of them. A car that is above any limit does not alert. A listing without a year, price or mileage does not alert when the watch has a limit on that detail.
 
@@ -128,12 +128,12 @@ Four commands do what the commands above do, for every watch of one make or for 
 
 | Command | What it does |
 | --- | --- |
-| `/watch limit-all [make] [max price] [earliest year] [latest year] [max mileage] [remove limits]` | Sets limits on those watches. A limit you leave out keeps each watch's own value. `remove limits` takes every limit off them first. |
+| `/watch limit-all [make] [max_price] [min_year] [max_year] [max_mileage] [remove_limits]` | Sets limits on those watches. A limit you leave out keeps each watch's own value. `remove_limits` takes every limit off them first. |
 | `/watch pause-all [make]` | Pauses those watches. |
 | `/watch resume-all [make]` | Resumes those watches. |
 | `/watch remove-all [make]` | Asks you to confirm, then deletes those watches. |
 
-For example, `/watch limit-all make:Nissan earliest year:1990 latest year:2000` limits every Nissan watch to cars built in 1990 to 2000. `/watch pause-all` with no make pauses everything.
+For example, `/watch limit-all make:Nissan min_year:1990 max_year:2000` limits every Nissan watch to cars built in 1990 to 2000. `/watch pause-all` with no make pauses everything.
 
 ## Checking on the bot
 

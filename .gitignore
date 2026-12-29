@@ -5,6 +5,8 @@
 /config.toml
 /data/
 /secrets/
+# The start script from docs/running.md can hold the bot token.
+/start-radar.ps1
 
 # Logs and environment files
 *.log

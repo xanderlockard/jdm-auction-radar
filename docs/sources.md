@@ -8,7 +8,7 @@ The bot reads four sites. Each is switched on or off in `config.toml`, and each 
 | --- | --- | --- | --- | --- |
 | CARSENSOR | `sources.car_sensor` | no | yes | 1 page, 15 minutes |
 | Car From Japan | `sources.car_from_japan` | yes | yes | 1 page, 15 minutes |
-| Goo-net Exchange | `sources.goo_net` | yes | no | 2 pages, 15 minutes |
+| Goo-net Exchange | `sources.goo_net` | yes | no | 1 page (2 in the example file), 15 minutes |
 | Yahoo! Auctions Japan | `sources.yahoo_auctions` | no | yes | 1 page, 15 minutes |
 
 ## What reading a site costs it
@@ -60,7 +60,7 @@ For every watch, each check requests one results page per switched-on site that 
 
 **What to know:**
 
-- The lists are **not** ordered newest first, and the site offers no newest-first order that the bot is allowed to use. A new listing can appear on any page. Raise `pages` for a model with many listings. The Toyota Supra has about 130 listings, which is seven pages. The default of 2 pages is a compromise between catching every listing and the number of requests.
+- The lists are **not** ordered newest first, and the site offers no newest-first order that the bot is allowed to use. A new listing can appear on any page. Raise `pages` for a model with many listings. The Toyota Supra has about 130 listings, which is seven pages. The 2 pages in `config.example.toml` are a compromise between catching every listing and the number of requests.
 - The site's network refuses any program that does not identify itself as a browser. See [The identification question](#the-identification-question).
 - `robots.txt` forbids `/php/`, which is where the site's own search form and its sorting live. The bot reads only the plain list pages, which the file does not forbid.
 - The price shown is the FOB price. Shipping and fees come on top.
@@ -69,7 +69,7 @@ For every watch, each check requests one results page per switched-on site that 
 
 **Address:** `auctions.yahoo.co.jp`, Japan's large auction site.
 
-**What it lists:** real auctions run by dealers and by private sellers. The price is the current bid, or the buy-now price when there is one. Each auction has an end time.
+**What it lists:** real auctions run by dealers and by private sellers. The price is the current bid, and a price limit goes by that. A buy-now price is shown next to it when there is one. Each auction has an end time.
 
 **How the bot reads it:** the newest-first results of a search for the model's Japanese name, limited to the passenger-car category, for example `auctions.yahoo.co.jp/carsearch/スープラ?auccat=26360&s1=new&o1=d`.
 

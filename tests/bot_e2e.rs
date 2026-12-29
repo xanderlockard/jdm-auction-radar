@@ -3,8 +3,8 @@
 //! with a real database behind them. No site is contacted.
 //!
 //! The parts this cannot cover, because the fake is not the real thing, are
-//! Discord's own validation of what the bot sends. `docs/deployment.md` has
-//! the steps to confirm those against a real server.
+//! Discord's own validation of what the bot sends. Try the commands on a real
+//! server to confirm those.
 
 mod common;
 

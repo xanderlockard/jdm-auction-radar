@@ -69,6 +69,16 @@ impl Make {
             .find(|model| model.id == wanted || model.spellings().contains(&wanted))
     }
 
+    /// Whether a source can search at least one model of this make. Sites that
+    /// search by keyword know the models without having an identifier for the
+    /// make itself.
+    #[must_use]
+    pub fn is_on_source(&self, source_key: &str) -> bool {
+        self.models
+            .iter()
+            .any(|model| model.source_ids.contains_key(source_key))
+    }
+
     /// Models that at least one of the given sources can search.
     pub fn models_on_sources<'a>(
         &'a self,

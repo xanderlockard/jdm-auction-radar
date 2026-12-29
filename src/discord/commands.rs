@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 
 use poise::serenity_prelude as serenity;
 
-use super::wizard::{self, ANY_MODEL, PREFIX, Step, View};
+use super::wizard::{self, PREFIX, Step, View};
 use super::{App, Context, Refusal};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -982,11 +982,12 @@ pub async fn watch_show(
     let data = ctx.data();
     let watch = own_watch(ctx, id).await?;
     let settings = data.store.guild_settings(watch.guild_id).await?;
-    let sites: Vec<String> =
-        crate::discord::wizard::sites_for(&ids_of(data, &watch), &data.sources())
-            .iter()
-            .map(ToString::to_string)
-            .collect();
+    let sites = wizard::sites_for(
+        &data.catalog,
+        &watch.make_id,
+        &watch.model_id,
+        &data.sources(),
+    );
     let mut text = format!(
         "**Watch #{}: {}**\n{}{}\nMatches so far: {}\nCreated <t:{}:R>",
         watch.id,
@@ -1018,24 +1019,6 @@ pub async fn watch_show(
     );
     ctx.say(text).await?;
     Ok(())
-}
-
-/// The site identifiers of what a watch covers.
-fn ids_of(
-    data: &std::sync::Arc<App>,
-    watch: &crate::store::Watch,
-) -> std::collections::BTreeMap<String, String> {
-    if watch.model_id == ANY_MODEL {
-        data.catalog
-            .make(&watch.make_id)
-            .map(|make| make.source_ids.clone())
-            .unwrap_or_default()
-    } else {
-        data.catalog
-            .model(&watch.make_id, &watch.model_id)
-            .map(|(_, model)| model.source_ids.clone())
-            .unwrap_or_default()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1312,7 +1295,7 @@ mod tests {
             ..crate::store::Filters::default()
         };
         let mut every_model = watch(4, "Toyota", "all models", true, until_2000);
-        every_model.model_id = ANY_MODEL.to_string();
+        every_model.model_id = wizard::ANY_MODEL.to_string();
         let watches = vec![
             watch(
                 2,

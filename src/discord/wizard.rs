@@ -192,16 +192,29 @@ pub fn models<'a>(
     )
 }
 
-/// The sites a make or model can be searched on, in the bot's usual order.
+/// The sites a model, or every model of a make, is searched on, in the bot's
+/// usual order. Empty when the catalogue does not have it.
 #[must_use]
 pub fn sites_for(
-    ids: &std::collections::BTreeMap<String, String>,
+    catalog: &Catalog,
+    make_id: &str,
+    model_id: &str,
     sources: &[SourceKind],
 ) -> Vec<SourceKind> {
     let mut sites: Vec<SourceKind> = sources
         .iter()
         .copied()
-        .filter(|source| ids.contains_key(source.key()))
+        .filter(|source| {
+            if model_id == ANY_MODEL {
+                catalog
+                    .make(make_id)
+                    .is_some_and(|make| make.is_on_source(source.key()))
+            } else {
+                catalog
+                    .model(make_id, model_id)
+                    .is_some_and(|(_, model)| model.source_ids.contains_key(source.key()))
+            }
+        })
         .collect();
     sites.sort();
     sites
@@ -311,19 +324,13 @@ pub fn show(step: &Step, catalog: &Catalog, sources: &[SourceKind]) -> Result<Vi
         }
         Step::Confirm { make, model } => {
             let make_entry = catalog.make(make).ok_or(Problem::UnknownModel)?;
-            let (label, ids) = if model == ANY_MODEL {
-                (
-                    format!("All {} models", make_entry.name),
-                    &make_entry.source_ids,
-                )
+            let label = if model == ANY_MODEL {
+                format!("All {} models", make_entry.name)
             } else {
                 let (_, model) = catalog.model(make, model).ok_or(Problem::UnknownModel)?;
-                (
-                    format!("{} {}", make_entry.name, model.name),
-                    &model.source_ids,
-                )
+                format!("{} {}", make_entry.name, model.name)
             };
-            let sites = sites_for(ids, sources);
+            let sites = sites_for(catalog, make, model, sources);
             let content = format!(
                 "**New watch: {label}**\nChecked on: {}.\nThe first check only notes what is listed now. \
                  You will be alerted for cars that are listed after that.",
@@ -456,6 +463,21 @@ mod tests {
 
     fn sources() -> Vec<SourceKind> {
         vec![SourceKind::GooNet, SourceKind::CarSensor]
+    }
+
+    #[test]
+    fn a_watch_on_every_model_names_the_sites_searched_by_keyword() {
+        let step = Step::Confirm {
+            make: "toyota".into(),
+            model: ANY_MODEL.into(),
+        };
+        let view = show(&step, &Catalog::built_in(), &[SourceKind::YahooAuctions])
+            .expect("Yahoo! Auctions searches Toyota models");
+        assert!(
+            view.content.contains("Checked on: Yahoo! Auctions"),
+            "{}",
+            view.content
+        );
     }
 
     #[test]

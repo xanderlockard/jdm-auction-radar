@@ -205,6 +205,10 @@ impl super::Source for YahooAuctions {
         self.base.clone()
     }
 
+    fn newest_first(&self) -> bool {
+        true
+    }
+
     fn page_urls(&self, target: &Target, pages: u8) -> Result<Vec<Url>, SourceError> {
         let keyword = target.model.trim();
         if !KEYWORD.is_match(keyword) {

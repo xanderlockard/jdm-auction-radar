@@ -184,6 +184,10 @@ impl super::Source for CarSensor {
         self.base.clone()
     }
 
+    fn newest_first(&self) -> bool {
+        true
+    }
+
     fn page_urls(&self, target: &Target, pages: u8) -> Result<Vec<Url>, SourceError> {
         check(target)?;
         Ok((1..=pages.max(1))

@@ -94,6 +94,9 @@ pub trait Source: Send + Sync {
     fn kind(&self) -> SourceKind;
     /// Where the site lives. Tests point this at a local server.
     fn base_url(&self) -> Url;
+    /// Whether the result pages put the newest listings first. The scanner
+    /// then knows that an unknown listing below the known ones is an old one.
+    fn newest_first(&self) -> bool;
     /// The result pages to request for a search, most relevant first.
     fn page_urls(&self, target: &Target, pages: u8) -> Result<Vec<Url>, SourceError>;
     /// Reads the listings on one result page. `page_url` is the address the

@@ -328,7 +328,7 @@ impl Scanner {
                 }
                 Ok(listings) => {
                     visit.report.listings_seen += u32::try_from(listings.len()).unwrap_or(u32::MAX);
-                    self.find_new(&search, listings, &mut visit).await;
+                    self.find_new(site, &search, listings, &mut visit).await;
                 }
             }
         }
@@ -391,7 +391,13 @@ impl Scanner {
 
     /// Remembers the listings, finds the new ones, and builds an alert for
     /// every watch a new listing fits.
-    async fn find_new(&self, search: &Search, listings: Vec<Listing>, visit: &mut Visit) {
+    async fn find_new(
+        &self,
+        site: &SiteSource,
+        search: &Search,
+        listings: Vec<Listing>,
+        visit: &mut Visit,
+    ) {
         let now = Utc::now();
         let key = search.key();
         let already_ran = self.store.is_search_seeded(&key).await.unwrap_or(true);
@@ -416,6 +422,11 @@ impl Scanner {
                 return;
             }
         }
+        let fresh = if already_ran && site.source.newest_first() {
+            without_older(&ids, fresh)
+        } else {
+            fresh
+        };
         visit.report.new_listings += u32::try_from(fresh.len()).unwrap_or(u32::MAX);
 
         let mut matched: Vec<i64> = Vec::new();
@@ -458,6 +469,22 @@ impl Scanner {
             tracing::warn!(error = %err, "could not record the matches");
         }
     }
+}
+
+/// Takes the listings out of `fresh` that are older than one the bot knows.
+///
+/// `ids` are the listings of a search, newest first. When a car is sold, one
+/// from the next page moves up to the end of the list. The bot has not seen it
+/// before, but it is not newly listed. A new listing is always above at least
+/// one known listing, unless the whole list is new.
+fn without_older(ids: &[String], fresh: Vec<String>) -> Vec<String> {
+    let Some(last_known) = ids.iter().rposition(|id| !fresh.contains(id)) else {
+        return fresh;
+    };
+    fresh
+        .into_iter()
+        .filter(|id| !ids[last_known..].contains(id))
+        .collect()
 }
 
 /// What one visit to a site collects along the way.
@@ -955,6 +982,23 @@ source_ids = { goo_net = "SUPRA" }
             1,
             "the match is still counted"
         );
+    }
+
+    #[test]
+    fn a_car_that_moves_up_from_the_next_page_is_not_new() {
+        let check = |ids: &[&str], fresh: &[&str]| {
+            let own = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+            without_older(&own(ids), own(fresh))
+        };
+        assert_eq!(check(&["30", "28", "27"], &["27"]), [""; 0], "29 was sold");
+        assert_eq!(check(&["31", "30", "29"], &["31"]), ["31"]);
+        assert_eq!(check(&["31", "30", "28", "27"], &["31", "27"]), ["31"]);
+        assert_eq!(
+            check(&["28", "31", "30"], &["31"]),
+            ["31"],
+            "a known listing its seller moved to the top hides nothing"
+        );
+        assert_eq!(check(&["33", "32"], &["33", "32"]), ["33", "32"]);
     }
 
     #[tokio::test]

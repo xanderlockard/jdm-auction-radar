@@ -60,7 +60,7 @@ For every watch, each check requests one results page per switched-on site that 
 
 **What to know:**
 
-- The lists are **not** ordered newest first, and the site offers no newest-first order that the bot is allowed to use. A new listing can appear on any page. Raise `pages` for a model with many listings. The Toyota Supra has about 130 listings, which is seven pages. The default of 2 pages is a compromise between catching every listing and the number of requests.
+- The lists are **not** ordered newest first, and the site offers no newest-first order that the bot is allowed to use. A new listing can appear on any page, and the bot cannot tell a new listing from an old one that moved to a page it reads, so it announces both. Raise `pages` for a model with many listings. The Toyota Supra has about 130 listings, which is seven pages. The default of 2 pages is a compromise between catching every listing and the number of requests.
 - The site's network refuses any program that does not identify itself as a browser. See [The identification question](#the-identification-question).
 - `robots.txt` forbids `/php/`, which is where the site's own search form and its sorting live. The bot reads only the plain list pages, which the file does not forbid.
 - The price shown is the FOB price. Shipping and fees come on top.

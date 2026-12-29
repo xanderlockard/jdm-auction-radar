@@ -130,6 +130,10 @@ impl super::Source for GooNet {
         self.base.clone()
     }
 
+    fn newest_first(&self) -> bool {
+        false
+    }
+
     fn page_urls(&self, target: &Target, pages: u8) -> Result<Vec<Url>, SourceError> {
         check_slug(&target.make, "make slug")?;
         check_slug(&target.model, "model slug")?;

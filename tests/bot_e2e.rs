@@ -799,6 +799,28 @@ async fn many_watches_change_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_bot_stops_when_asked_even_while_discord_cannot_be_reached() {
+    // The API answers, but nothing listens at the gateway it names.
+    let api = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::path_regex(r"/gateway$"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({ "url": "ws://127.0.0.1:1" })),
+        )
+        .mount(&api)
+        .await;
+    let store = Store::open_in_memory().await.expect("database");
+    let http = discord::http_client("test-token", Some(&api.uri()));
+    let stop = tokio::time::sleep(std::time::Duration::from_millis(500));
+    let bot = discord::run_until(http, store, Catalog::built_in(), config(), stop);
+    let started = std::time::Instant::now();
+    let _ = tokio::time::timeout(WAIT, bot)
+        .await
+        .expect("the bot stops when asked");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_bot_stops_with_the_reason_when_discord_rejects_its_commands() {
     // Discord refuses a command set that contains one invalid name. The bot
     // must then stop and say why, not stay online with no working commands.

@@ -8,7 +8,7 @@ pub mod wizard;
 
 use std::sync::Arc;
 
-pub use bot::{Servers, http_client, run};
+pub use bot::{Servers, http_client, run, run_until};
 pub use notifier::DiscordNotifier;
 
 use crate::catalog::Catalog;

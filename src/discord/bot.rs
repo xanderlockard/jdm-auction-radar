@@ -27,6 +27,9 @@ const MESSAGE_GAP: Duration = Duration::from_millis(1100);
 /// not been added to a server.
 const SERVER_LIST_WAIT: Duration = Duration::from_secs(3);
 
+/// How long closing the connection may take when the bot stops.
+const GOODBYE_WAIT: Duration = Duration::from_secs(3);
+
 /// Builds the HTTP client that talks to Discord's API.
 ///
 /// `proxy` replaces Discord's API address; only tests use it.
@@ -39,7 +42,22 @@ pub fn http_client(token: &str, proxy: Option<&str>) -> Http {
     }
 }
 
-/// Connects to Discord and runs until the process is stopped.
+/// Connects to Discord and runs until `Ctrl+C` is pressed.
+///
+/// # Errors
+///
+/// Returns an error when Discord refuses the connection.
+pub async fn run(http: Http, store: Store, catalog: Catalog, config: Config) -> anyhow::Result<()> {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            // The signal cannot be watched here, so never report it.
+            std::future::pending::<()>().await;
+        }
+    };
+    run_until(http, store, catalog, config, ctrl_c).await
+}
+
+/// Connects to Discord and runs until `stop` is ready.
 ///
 /// The bot asks only for the server-list intent, which every bot may have.
 /// It lets the bot notice when it is added to a server or removed from one.
@@ -47,11 +65,17 @@ pub fn http_client(token: &str, proxy: Option<&str>) -> Http {
 /// # Errors
 ///
 /// Returns an error when Discord refuses the connection.
-pub async fn run(http: Http, store: Store, catalog: Catalog, config: Config) -> anyhow::Result<()> {
+pub async fn run_until(
+    http: Http,
+    store: Store,
+    catalog: Catalog,
+    config: Config,
+    stop: impl Future<Output = ()>,
+) -> anyhow::Result<()> {
     // Startup runs in a callback that fires once Discord has accepted the
     // connection. A failure there travels back through this channel, so the
     // bot stops with the reason instead of staying online but unusable.
-    let (startup_failed, mut startup_failure) = tokio::sync::oneshot::channel::<String>();
+    let (startup_failed, startup_failure) = tokio::sync::oneshot::channel::<String>();
     let framework = poise::Framework::builder()
         .options(poise::FrameworkOptions {
             commands: commands::commands(),
@@ -77,32 +101,31 @@ pub async fn run(http: Http, store: Store, catalog: Catalog, config: Config) -> 
         .framework(framework)
         .await?;
     let shard_manager = client.shard_manager.clone();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            tracing::info!("stopping: disconnecting from Discord");
-            shard_manager.shutdown_all().await;
-        }
-    });
     let running = client.start();
     tokio::pin!(running);
-    // Two ways this can end: the connection closes, or startup fails. When
-    // startup succeeds its channel simply closes, which is not a failure,
-    // and the bot keeps running until the connection closes.
-    let ended = tokio::select! {
-        result = &mut running => Either::Left(result),
-        startup = &mut startup_failure => Either::Right(startup),
+    // When startup succeeds its channel simply closes, which is not a failure.
+    let startup_failure = async {
+        match startup_failure.await {
+            Ok(description) => description,
+            Err(_) => std::future::pending().await,
+        }
     };
-    match ended {
-        Either::Left(result) => result.map_err(|error| anyhow::anyhow!(error)),
-        Either::Right(Ok(description)) => Err(anyhow::anyhow!("{description}")),
-        Either::Right(Err(_)) => (&mut running).await.map_err(|error| anyhow::anyhow!(error)),
+    tokio::select! {
+        result = &mut running => return result.map_err(|error| anyhow::anyhow!(error)),
+        description = startup_failure => return Err(anyhow::anyhow!("{description}")),
+        () = stop => {}
     }
-}
-
-/// Which of two things happened first.
-enum Either<A, B> {
-    Left(A),
-    Right(B),
+    tracing::info!("stopping: disconnecting from Discord");
+    // Without a connection there is nothing to close and the client would go on
+    // trying to connect, so it only gets a moment to say goodbye.
+    let goodbye = async {
+        shard_manager.shutdown_all().await;
+        let _ = running.await;
+    };
+    if tokio::time::timeout(GOODBYE_WAIT, goodbye).await.is_err() {
+        tracing::debug!("stopped without an answer from Discord");
+    }
+    Ok(())
 }
 
 /// The servers Discord has said the bot is a member of since the bot came

@@ -314,7 +314,7 @@ source_ids = { car_from_japan = "corolla-axio", car_sensor = "S174", goo_net = "
 [[make.model]]
 id = "corolla_ceres"
 name = "Corolla Ceres"
-source_ids = { car_from_japan = "corolla-ceres", car_sensor = "S043", goo_net = "COROLLA_CERES", yahoo_auctions = "カローラセレス" }
+source_ids = { car_sensor = "S043", goo_net = "COROLLA_CERES", yahoo_auctions = "カローラセレス" }
 
 [[make.model]]
 id = "corolla_coupe"
@@ -614,7 +614,7 @@ source_ids = { car_sensor = "S264", goo_net = "GR_COROLLA", yahoo_auctions = "GR
 [[make.model]]
 id = "gr_yaris"
 name = "GR Yaris"
-source_ids = { car_from_japan = "gr-yaris", car_sensor = "S252", goo_net = "GR_YARIS", yahoo_auctions = "GRヤリス" }
+source_ids = { car_sensor = "S252", goo_net = "GR_YARIS", yahoo_auctions = "GRヤリス" }
 
 [[make.model]]
 id = "gr86"
@@ -1108,8 +1108,8 @@ source_ids = { goo_net = "REGIUS_ACE_COMMUTER" }
 
 [[make.model]]
 id = "regius_ace"
-name = "Regius Ace Van"
-source_ids = { car_from_japan = "regius-ace-van", car_sensor = "S153", goo_net = "REGIUSACE_VAN", yahoo_auctions = "レジアスエース" }
+name = "Regius Ace"
+source_ids = { car_from_japan = "regiusace", car_sensor = "S153", yahoo_auctions = "レジアスエース" }
 
 [[make.model]]
 id = "regius_ace_van"

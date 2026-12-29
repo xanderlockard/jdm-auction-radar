@@ -604,6 +604,9 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
     for text in &generated.unmatched_fixes {
         println!("  override matched nothing: {text}");
     }
+    for text in &generated.unlisted_ids {
+        println!("  override left out: {text}");
+    }
     for text in &generated.renamed {
         println!("  identifier taken twice: {text}");
     }

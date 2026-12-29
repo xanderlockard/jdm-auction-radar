@@ -9,7 +9,9 @@
 #   * set the keyword Yahoo! Auctions is searched with,
 #   * hide a model (`hide = true`), for example one that is not a model.
 #
-# An entry that matches nothing is reported when the catalogue is generated.
+# An entry that matches nothing is reported when the catalogue is generated,
+# and so is an identifier the site does not list. Such an identifier is left
+# out: searching for it fails, or returns cars of every model.
 
 [[fix]]
 make = "toyota"
@@ -58,14 +60,12 @@ make = "toyota"
 name = "Corolla Ceres"
 goo_net = "COROLLA_CERES"
 car_sensor = "S043"
-car_from_japan = "corolla-ceres"
 
 [[fix]]
 make = "toyota"
 name = "GR Yaris"
 goo_net = "GR_YARIS"
 car_sensor = "S252"
-car_from_japan = "gr-yaris"
 
 [[fix]]
 make = "toyota"
@@ -88,12 +88,6 @@ goo_net = "CROWN_STATIONWAGON"
 car_sensor = "S059"
 car_from_japan = "crown-station-wagon"
 
-[[fix]]
-make = "toyota"
-name = "Regius Ace Van"
-goo_net = "REGIUSACE_VAN"
-car_sensor = "S153"
-car_from_japan = "regius-ace-van"
 
 [[fix]]
 make = "toyota"

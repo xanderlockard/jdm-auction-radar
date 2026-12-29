@@ -335,6 +335,9 @@ pub struct Generated {
     pub makes: Vec<(MakeSpec, Vec<Entry>)>,
     /// Fixes in `overrides.toml` that matched no model.
     pub unmatched_fixes: Vec<String>,
+    /// Identifiers in `overrides.toml` that the site's own list does not
+    /// have. They are left out of the catalogue.
+    pub unlisted_ids: Vec<String>,
     /// Models only one site lists; useful when reviewing a new catalogue.
     pub single_site: Vec<String>,
     /// Models that received a suffix because another model already used
@@ -445,7 +448,18 @@ pub fn generate(downloaded: &Downloaded, makes: &[MakeSpec], fixes: &[Fix]) -> G
             }
             if let Some(fix) = fix {
                 for (key, id) in &fix.ids {
-                    source_ids.insert(key.clone(), id.clone());
+                    // A site without a model list, such as a keyword search,
+                    // or one that could not be read cannot confirm the
+                    // identifier, so it is taken as written.
+                    let unlisted = per_source.get(key).is_some_and(|models| {
+                        !models.iter().any(|model| model.id.eq_ignore_ascii_case(id))
+                    });
+                    if unlisted {
+                        out.unlisted_ids
+                            .push(format!("make `{}`: {key} does not list `{id}`", make.id));
+                    } else {
+                        source_ids.insert(key.clone(), id.clone());
+                    }
                 }
             }
 
@@ -840,6 +854,39 @@ mod tests {
                 .iter()
                 .any(|text| text.contains("MARK_II"))
         );
+    }
+
+    #[test]
+    fn an_override_cannot_add_an_identifier_the_site_does_not_list() {
+        let fixes = read_catalog_files(
+            include_str!("../catalog/makes.toml"),
+            "[[fix]]\nmake = \"toyota\"\nname = \"GR Yaris\"\ngoo_net = \"GR_YARIS\"\n\
+             car_from_japan = \"gr-yaris\"\nyahoo_auctions = \"GRヤリス\"\n",
+        )
+        .expect("valid")
+        .1;
+        let downloaded = downloaded_from(&[
+            ("toyota", "goo_net", &[("GR_YARIS", "GR YARIS", None, None)]),
+            (
+                "toyota",
+                "car_from_japan",
+                &[("yaris", "Yaris", None, None)],
+            ),
+        ]);
+        let generated = generate(&downloaded, &makes(), &fixes);
+        let models = &generated.makes[0].1;
+        let yaris = models
+            .iter()
+            .find(|model| model.name == "GR Yaris")
+            .expect("GR Yaris");
+        assert_eq!(yaris.source_ids["goo_net"], "GR_YARIS");
+        assert_eq!(
+            yaris.source_ids["yahoo_auctions"], "GRヤリス",
+            "a keyword cannot be checked, so it is kept"
+        );
+        assert!(!yaris.source_ids.contains_key("car_from_japan"));
+        assert_eq!(generated.unlisted_ids.len(), 1);
+        assert!(generated.unlisted_ids[0].contains("gr-yaris"));
     }
 
     #[test]

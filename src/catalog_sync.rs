@@ -587,6 +587,31 @@ pub fn to_toml(generated: &Generated) -> String {
     out
 }
 
+/// Replaces the catalogue file with `text`, unless the bot could not load it.
+/// The text goes to a file next to it first, so a write that fails half-way
+/// does not damage the catalogue.
+///
+/// # Errors
+///
+/// Returns the reason when the text is not a usable catalogue or cannot be
+/// written. The existing file is then unchanged.
+pub fn write_catalogue(path: &std::path::Path, text: &str) -> Result<(), String> {
+    let catalog = crate::catalog::Catalog::from_toml(text)
+        .map_err(|err| format!("the new catalogue is not usable: {err}"))?;
+    if catalog.makes().is_empty() {
+        return Err("the new catalogue has no makes".to_string());
+    }
+    let mut unfinished = path.as_os_str().to_owned();
+    unfinished.push(".new");
+    let unfinished = std::path::PathBuf::from(unfinished);
+    std::fs::write(&unfinished, text)
+        .and_then(|()| std::fs::rename(&unfinished, path))
+        .map_err(|err| {
+            let _ = std::fs::remove_file(&unfinished);
+            err.to_string()
+        })
+}
+
 /// A hand-built download, for tests of the joining logic. Each row is
 /// (make id, site key, [(site id, site name, alternative name, count)]).
 pub type DownloadedRow<'a> = (
@@ -873,6 +898,27 @@ mod tests {
         assert_eq!(supra.source_id("car_from_japan"), Some("supra"));
         let (_, z) = catalog.model("nissan", "fairlady_z").expect("fairlady z");
         assert_eq!(z.name, "Fairlady Z");
+    }
+
+    #[test]
+    fn an_unusable_catalogue_does_not_replace_a_good_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("cars.toml");
+        let good = to_toml(&generate(
+            &downloaded_from(&[("toyota", "goo_net", &[("SUPRA", "SUPRA", None, None)])]),
+            &makes(),
+            &[],
+        ));
+        write_catalogue(&path, &good).expect("written");
+        // What the command produces when no site could be read.
+        let empty = to_toml(&generate(&Downloaded::default(), &makes(), &[]));
+        assert!(write_catalogue(&path, &empty).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), good);
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "no unfinished file is left behind"
+        );
     }
 
     #[test]

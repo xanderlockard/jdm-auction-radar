@@ -96,6 +96,10 @@ enum CatalogAction {
         /// downloading them again.
         #[arg(long)]
         from_raw: Option<PathBuf>,
+        /// Write the catalogue even when some model lists could not be read.
+        /// The models only those lists have are then missing from it.
+        #[arg(long)]
+        allow_partial: bool,
     },
 }
 
@@ -570,6 +574,7 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
         spacing,
         save_raw,
         from_raw,
+        allow_partial,
     } = action;
     let spacing = humantime::parse_duration(&spacing)?;
     let makes =
@@ -607,7 +612,20 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
     for text in &generated.renamed {
         println!("  identifier taken twice: {text}");
     }
-    std::fs::write(&out, jdm_auction_radar::catalog_sync::to_toml(&generated))?;
+    // Watches name models by the catalogue's identifiers, so a catalogue that
+    // lost models would silently stop the watches on them.
+    if !downloaded.problems.is_empty() && !allow_partial {
+        bail!(
+            "{} model list(s) could not be read, so {} was left as it is. Run the command again later, or pass --allow-partial to write what was read.",
+            downloaded.problems.len(),
+            out.display()
+        );
+    }
+    jdm_auction_radar::catalog_sync::write_catalogue(
+        &out,
+        &jdm_auction_radar::catalog_sync::to_toml(&generated),
+    )
+    .map_err(|err| anyhow::anyhow!("{} was left as it is: {err}", out.display()))?;
     // The catalogue is compiled into the bot, so the new one needs a build.
     if out == Path::new("catalog/cars.toml") {
         println!(

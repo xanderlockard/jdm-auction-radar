@@ -120,6 +120,8 @@ The list in `catalog/cars.toml` is generated. For each model it holds the identi
 3. It applies the corrections in `catalog/overrides.toml`.
 4. It writes `catalog/cars.toml`. The program includes that file when it is built, so run `cargo build` afterwards.
 
+If a model list cannot be read, the command stops without changing `catalog/cars.toml`, because the models missing from it would stop the watches on them. `--allow-partial` writes it anyway.
+
 Options: `--save-raw <file>` keeps what was downloaded, and `--from-raw <file>` builds from a saved download instead of asking the sites again. Use both while you work on `overrides.toml`.
 
 ### Corrections

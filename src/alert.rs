@@ -57,6 +57,22 @@ pub const DEFAULT_MESSAGE: &str = "New {make} {model} listed on {source}!";
 /// mention Discord adds in front of it.
 pub const MAX_MESSAGE_LENGTH: usize = 1500;
 
+/// The longest message text Discord accepts.
+pub const DISCORD_TEXT_LIMIT: usize = 2000;
+
+/// Cuts a text to at most `limit` characters, ending it with `…` when
+/// something is left out. A short template can grow far beyond Discord's
+/// limit once its placeholders are filled in.
+#[must_use]
+pub fn shorten(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_string();
+    }
+    let mut short: String = text.chars().take(limit.saturating_sub(1)).collect();
+    short.push('…');
+    short
+}
+
 /// Colour of the alert embed.
 const EMBED_COLOUR: Colour = Colour::new(0xE2_71_1B);
 
@@ -260,7 +276,7 @@ pub fn message(alert: &Alert) -> CreateMessage {
     embed = embed.footer(CreateEmbedFooter::new(footer));
 
     let mut message = CreateMessage::new()
-        .content(content)
+        .content(shorten(&content, DISCORD_TEXT_LIMIT))
         .embed(embed)
         .components(vec![CreateActionRow::Buttons(vec![
             CreateButton::new_link(&listing.url)
@@ -329,6 +345,26 @@ pub fn facts(listing: &Listing) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_that_grows_too_long_is_cut_instead_of_refused() {
+        let template = "{title}".repeat(200);
+        assert_eq!(template_problem(&template), None, "it is short enough");
+        let settings = GuildSettings {
+            guild_id: 1,
+            alert_channel_id: Some(5),
+            default_role_id: Some(9),
+            default_message: Some(template),
+        };
+        let watch = watch();
+        let alert = build(&watch, &settings, &sample_listing()).expect("an alert");
+        assert!(alert.text.chars().count() > DISCORD_TEXT_LIMIT);
+        let json = serde_json::to_value(message(&alert)).expect("json");
+        let content = json["content"].as_str().expect("content");
+        assert_eq!(content.chars().count(), DISCORD_TEXT_LIMIT);
+        assert!(content.starts_with("<@&9> ") && content.ends_with('…'));
+        assert_eq!(shorten("短い", 2), "短い");
+    }
     use crate::domain::{Currency, Price, SourceKind};
     use chrono::{TimeZone, Utc};
 

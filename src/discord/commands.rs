@@ -219,17 +219,27 @@ pub async fn config_message(
                 "The message is set. Example: {}",
                 crate::alert::render(&text, &crate::alert::sample_listing(), "Toyota", "Supra")
             );
-            ctx.say(text).await?;
+            ctx.say(crate::alert::shorten(
+                &text,
+                crate::alert::DISCORD_TEXT_LIMIT,
+            ))
+            .await?;
         }
         None => {
             let current = store.guild_settings(guild).await?.default_message;
             let current = current.unwrap_or_else(|| crate::alert::DEFAULT_MESSAGE.to_string());
+            // The example goes last, so that it is what gets cut when the
+            // answer is too long for one message.
             let text = format!(
-                "The message is: {}\nIt reads: {}\nPlaceholders: make, model, year, mileage, price, grade, location, listed, ends, title, source, url, ref",
+                "The message is: {}\nPlaceholders: make, model, year, mileage, price, grade, location, listed, ends, title, source, url, ref\nIt reads: {}",
                 current,
                 crate::alert::render(&current, &crate::alert::sample_listing(), "Toyota", "Supra")
             );
-            ctx.say(text).await?;
+            ctx.say(crate::alert::shorten(
+                &text,
+                crate::alert::DISCORD_TEXT_LIMIT,
+            ))
+            .await?;
         }
     }
     Ok(())

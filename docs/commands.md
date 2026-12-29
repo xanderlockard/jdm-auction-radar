@@ -47,7 +47,7 @@ The message can contain placeholders, which the bot fills in for each car:
 
 A detail the site does not show is filled in as `unknown`.
 
-The message may be up to 1,500 characters. If no message is set, alerts use: `New {make} {model} listed on {source}!`
+The message may be up to 1,500 characters. Discord shows at most 2,000 characters, so an alert that is longer once the details are filled in is cut off. If no message is set, alerts use: `New {make} {model} listed on {source}!`
 
 ### `/config show`
 

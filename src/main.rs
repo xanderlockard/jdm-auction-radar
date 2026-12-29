@@ -106,7 +106,7 @@ enum WatchAction {
     /// Print the watches of one server, or of every server.
     List {
         /// The Discord server (its ID). Left out: every server.
-        #[arg(long)]
+        #[arg(long, value_parser = server_id())]
         server: Option<u64>,
     },
 }
@@ -114,7 +114,7 @@ enum WatchAction {
 #[derive(Args)]
 struct AddWatches {
     /// The Discord server to add the watches to (its ID).
-    #[arg(long)]
+    #[arg(long, value_parser = server_id())]
     server: u64,
     /// The make, as the catalogue names it or as its identifier: Nissan, nissan.
     #[arg(long)]
@@ -123,6 +123,12 @@ struct AddWatches {
     /// Repeat the option for each model. `all` watches every model of the make.
     #[arg(long, required = true)]
     model: Vec<String>,
+}
+
+/// Accepts the numbers Discord can give a server. The database cannot hold
+/// larger ones, and 0 is no server.
+fn server_id() -> impl clap::builder::TypedValueParser<Value = u64> {
+    clap::value_parser!(u64).range(1..=i64::MAX as u64)
 }
 
 #[tokio::main]
@@ -618,4 +624,31 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
         println!("Wrote {}", out.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_numbers_discord_can_give_a_server_are_accepted() {
+        let accepts = |server: &str| {
+            Cli::try_parse_from([
+                "jdm-auction-radar",
+                "watch",
+                "add",
+                "--server",
+                server,
+                "--make",
+                "Nissan",
+                "--model",
+                "Silvia",
+            ])
+            .is_ok()
+        };
+        assert!(accepts("123456789012345678"));
+        assert!(!accepts("0"));
+        assert!(!accepts("18446744073709551615"));
+        assert!(!accepts("my-server"));
+    }
 }

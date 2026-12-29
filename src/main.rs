@@ -146,14 +146,19 @@ async fn main() -> anyhow::Result<()> {
         Command::Watch { action } => watch_command(&cli.config, action).await,
     };
     // Configuration problems are common and expected; print them plainly.
-    match result {
-        Err(err)
-            if err.is::<ConfigError>()
-                || err.root_cause().downcast_ref::<ConfigError>().is_some() =>
-        {
-            bail!("configuration problem: {}", err.root_cause())
-        }
-        other => other,
+    result.map_err(plain_config_error)
+}
+
+/// Rewords a configuration problem as one line. The problem itself names the
+/// file; what caused it, such as "file not found", does not.
+fn plain_config_error(err: anyhow::Error) -> anyhow::Error {
+    let problem = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<ConfigError>())
+        .map(ToString::to_string);
+    match problem {
+        Some(problem) => anyhow::anyhow!("configuration problem: {problem}"),
+        None => err,
     }
 }
 
@@ -618,4 +623,22 @@ async fn catalog(action: CatalogAction) -> anyhow::Result<()> {
         println!("Wrote {}", out.display());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_named() {
+        let err = anyhow::Error::new(ConfigError::Read {
+            path: PathBuf::from("secrets/discord-token"),
+            source: std::io::Error::from(std::io::ErrorKind::NotFound),
+        });
+        let text = plain_config_error(err).to_string();
+        assert!(text.contains("secrets/discord-token"), "{text}");
+        assert!(text.contains("not found"), "{text}");
+        let other = plain_config_error(anyhow::anyhow!("something else"));
+        assert_eq!(other.to_string(), "something else");
+    }
 }

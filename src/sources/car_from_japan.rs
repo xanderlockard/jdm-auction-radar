@@ -331,7 +331,8 @@ impl super::Source for CarFromJapan {
                 model: car.model_name,
                 year: car.year,
                 mileage_km: car.mileage,
-                price: car.price.map(|amount| Price {
+                // Nobody gives a car away: 0 means that no price is stated.
+                price: car.price.filter(|amount| *amount > 0).map(|amount| Price {
                     amount,
                     currency: currency(car.currency_key.as_deref()),
                 }),
@@ -581,6 +582,15 @@ mod tests {
             listing.image_url.as_deref(),
             Some("https://static.carfromjapan.com/car_x_259_170")
         );
+    }
+
+    #[test]
+    fn a_price_of_zero_is_no_price() {
+        let (source, url) = page();
+        let body = r#"<script>self.__next_f.push([1,"1:{\"cars\":[{\"id\":\"abc\",\"price\":0,\"carUrl\":\"/abc\",\"__typename\":\"CarSchema\"}],\"totalCount\":1}"])</script>"#;
+        let parsed = source.parse_page(&url, body).expect("parses");
+        assert_eq!(parsed.listings.len(), 1);
+        assert_eq!(parsed.listings[0].price, None);
     }
 
     #[test]

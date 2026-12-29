@@ -177,6 +177,11 @@ async fn a_watch_is_created_through_the_dropdowns() {
         start["data"]["flags"], 64,
         "the dropdowns are for the member only"
     );
+    assert_eq!(
+        content(&start),
+        "**New watch, step 1 of 2**\nPick the make.",
+        "the heading has a line of its own"
+    );
     assert_eq!(first_dropdown(&start), "watch:make:0");
     let makes = dropdown_labels(&start);
     assert!(makes.iter().any(|label| label == "Toyota"), "{makes:?}");
@@ -786,15 +791,20 @@ async fn many_watches_change_at_once() {
     assert_eq!(content(&cancelled), "Nothing was deleted.");
     assert_eq!(store.watches_for_guild(GUILD_ID).await.unwrap().len(), 3);
 
+    fake.event("INTERACTION_CREATE", press(10, "remove-all:nissan"))
+        .await;
+    let one = interaction_response(&fake, 10).await;
+    assert_eq!(content(&one), "Deleted 1 Nissan watch.");
+
     let asked_all = run_command(&fake, 8, "watch", subcommand("remove-all", json!([]))).await;
     assert_eq!(
         content(&asked_all),
-        "Delete 3 watches? This cannot be undone."
+        "Delete 2 watches? This cannot be undone."
     );
     fake.event("INTERACTION_CREATE", press(9, "remove-all:*"))
         .await;
     let deleted = interaction_response(&fake, 9).await;
-    assert_eq!(content(&deleted), "Deleted 3 watches.");
+    assert_eq!(content(&deleted), "Deleted 2 watches.");
     assert!(store.watches_for_guild(GUILD_ID).await.unwrap().is_empty());
 }
 

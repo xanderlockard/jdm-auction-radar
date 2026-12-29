@@ -364,7 +364,7 @@ fn page_label<T>(page: &Page<T>) -> String {
     if page.of > 1 {
         format!(" (page {} of {})\n", page.number + 1, page.of)
     } else {
-        Default::default()
+        "\n".to_string()
     }
 }
 

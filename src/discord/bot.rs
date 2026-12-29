@@ -462,16 +462,16 @@ async fn on_removal(
         "Nothing was deleted.".to_string()
     } else if let Some(guild) = interaction.guild_id {
         // A cancel button never comes here, so its name is never read.
-        let (make, named) = match &removal {
+        let (make, make_name) = match &removal {
             commands::Removal::Make(id) => {
                 let name = ctx
                     .user_data
                     .catalog
                     .find(id)
                     .map_or(id.as_str(), |found| found.name.as_str());
-                (Some(id.as_str()), format!("{name} watches"))
+                (Some(id.as_str()), format!("{name} "))
             }
-            commands::Removal::EveryMake => (None, "watches".to_string()),
+            commands::Removal::EveryMake => (None, String::new()),
             commands::Removal::Cancel => (None, String::new()),
         };
         let deleted = ctx
@@ -479,12 +479,8 @@ async fn on_removal(
             .store
             .delete_watches(guild.get(), make)
             .await?;
-        let named = if deleted == 1 {
-            named.trim_end_matches('s')
-        } else {
-            &named
-        };
-        format!("Deleted {deleted} {named}.")
+        let noun = if deleted == 1 { "watch" } else { "watches" };
+        format!("Deleted {deleted} {make_name}{noun}.")
     } else {
         "Watches belong to a server, so they can only be deleted there.".to_string()
     };
